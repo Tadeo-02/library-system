@@ -2,4 +2,5 @@ build/
 .svelte-kit/
 node_modules/
 src-tauri/
+.claude/
 package-lock.json
