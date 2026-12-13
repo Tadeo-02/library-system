@@ -1,0 +1,69 @@
+/*
+ * Placeholder look: flat, square, dense, system fonts. No rounded corners,
+ * no shadows, no animations (cheap to draw on low-end PCs).
+ * The real design pass is done together later.
+ */
+:root {
+	--bg: #f4f4f2;
+	--panel: #ffffff;
+	--ink: #1a1a1a;
+	--muted: #5c5c5c;
+	--line: #b8b8b4;
+	--accent: #1d4f91;
+	--danger: #a3201c;
+	font:
+		14px/1.4 system-ui,
+		'Segoe UI',
+		'DejaVu Sans',
+		sans-serif;
+	color: var(--ink);
+	background: var(--bg);
+}
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+	border-radius: 0;
+}
+body {
+	margin: 0;
+}
+input,
+select,
+button {
+	font: inherit;
+	color: inherit;
+	border: 1px solid var(--line);
+	background: var(--panel);
+	padding: 4px 6px;
+}
+button {
+	cursor: pointer;
+	background: var(--accent);
+	border-color: var(--accent);
+	color: #fff;
+}
+:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}
+table {
+	border-collapse: collapse;
+	width: 100%;
+	background: var(--panel);
+}
+th,
+td {
+	border: 1px solid var(--line);
+	padding: 3px 6px;
+	text-align: left;
+}
+th {
+	background: #e6e6e2;
+	font-weight: 600;
+}
+td.num,
+th.num {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}

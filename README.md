@@ -1,2 +1,75 @@
 # library-system
-System for libraries to manage books, stock and prices
+
+Desktop point of sale and inventory for bookstores and comic book shops:
+catalog, stock, prices and sales. Built to run well on low-end PCs.
+
+> Status: step 1 (base). See the plan in Trailhead, project "Library-Manager".
+
+## Stack
+
+- [Tauri 2](https://v2.tauri.app) (Rust) app window, using the system web view. Small binary (~5 MB).
+- [SvelteKit](https://svelte.dev/docs/kit) (Svelte 5, TypeScript) as a static SPA (`adapter-static`).
+- SQLite through [`rusqlite`](https://docs.rs/rusqlite) (bundled SQLite), WAL mode.
+- Vitest, `cargo test`, ESLint + Prettier, `svelte-check`, clippy, GitHub Actions + SonarCloud.
+
+## Getting started
+
+Needs Node 22+, Rust (stable, via [rustup](https://rustup.rs)) and the Tauri system libraries.
+
+### Fedora (43)
+
+```sh
+sudo dnf install webkit2gtk4.1-devel openssl-devel curl wget file libappindicator-gtk3-devel librsvg2-devel libxdo-devel
+sudo dnf group install c-development
+sudo dnf install nodejs22 # or use mise/nvm
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+### Arch Linux (CachyOS, Omarchy)
+
+```sh
+sudo pacman -S --needed webkit2gtk-4.1 base-devel curl wget file openssl appmenu-gtk-module libappindicator-gtk3 librsvg xdotool nodejs-lts-jod npm rustup
+rustup default stable
+```
+
+### Windows
+
+Install [WebView2](https://developer.microsoft.com/microsoft-edge/webview2) (preinstalled on Windows 10/11),
+the Visual Studio C++ build tools, Node 22 and rustup. See the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
+
+### Run
+
+```sh
+npm install
+npm run app          # dev window with hot reload
+npm run app:build    # release build + installers (deb, rpm, AppImage / NSIS on Windows)
+```
+
+The database is created on first start at `~/.local/share/com.tadeo.librarysystem/library.db`
+(Linux) or `%APPDATA%\com.tadeo.librarysystem\library.db` (Windows).
+
+## Scripts
+
+| Script              | What it does                            |
+| ------------------- | --------------------------------------- |
+| `npm run app`       | Start the desktop app in dev mode       |
+| `npm run app:build` | Release build and installers            |
+| `npm run lint`      | Prettier check + ESLint                 |
+| `npm run check`     | Type check Svelte and TypeScript        |
+| `npm test`          | Frontend unit tests (Vitest)            |
+| `npm run format`    | Format frontend code                    |
+| `cargo test`        | Backend tests (run inside `src-tauri/`) |
+
+## Layout
+
+- `src/` — UI (SvelteKit). `src/lib/api.ts` is the typed bridge to the Rust commands.
+- `src-tauri/src/db/` — data access; each function takes a `&Connection` so tests use an in-memory DB.
+- `src-tauri/src/commands.rs` — Tauri commands, the only way the UI reaches the database.
+- `src-tauri/migrations/` — SQL migrations, applied in order using `PRAGMA user_version`.
+
+## Data rules
+
+- Money is integer cents, never floats.
+- Stock only changes through `stock_movements` rows; a trigger keeps `products.stock_qty` in sync.
+- Price changes are kept in `price_changes`; bulk edits share a `price_change_batches` row.
+- Migrations are append-only: never edit one that has shipped, add a new file.
