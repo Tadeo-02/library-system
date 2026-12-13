@@ -19,3 +19,20 @@ export function parseCents(input: string): number | null {
 	s = s.replace(/[.,]/g, '');
 	return /^\d+$/.test(s) ? Number(s) * 100 : null;
 }
+
+/** Like parseCents but allows a leading minus, e.g. "-1.50" -> -150. */
+export function parseSignedCents(input: string): number | null {
+	const s = input.trim();
+	if (s.startsWith('-')) {
+		const c = parseCents(s.slice(1));
+		return c === null ? null : -c;
+	}
+	return parseCents(s);
+}
+
+/** Percent text to basis points: "10" -> 1000, "-2.5" -> -250, "7,5%" -> 750. */
+export function parsePercentBp(input: string): number | null {
+	const s = input.trim().replace('%', '').replace(',', '.');
+	if (!/^-?\d+(\.\d{1,2})?$/.test(s)) return null;
+	return Math.round(Number(s) * 100);
+}

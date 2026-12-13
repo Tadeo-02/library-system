@@ -27,7 +27,16 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
             commands::search_products,
+            commands::find_product_by_code,
             commands::create_product,
+            commands::update_product,
+            commands::adjust_stock,
+            commands::stock_movements,
+            commands::preview_price_change,
+            commands::apply_price_change,
+            commands::create_sale,
+            commands::void_sale,
+            commands::sales_for_day,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Library System");
