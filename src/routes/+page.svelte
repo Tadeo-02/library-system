@@ -1,154 +1,196 @@
 <script lang="ts">
-	import { api, type AppInfo, type Kind, type Product } from '#lib/api.ts';
+	import { api, type Payment, type Product, type Sale } from '#lib/api.ts';
+	import { addToCart, setQty, shortLines, subtotal, type CartLine } from '#lib/cart.ts';
 	import { formatCents, parseCents } from '#lib/money.ts';
 
-	let info = $state<AppInfo | null>(null);
-	let query = $state('');
-	let results = $state<Product[]>([]);
+	let input = $state('');
+	let matches = $state<Product[]>([]);
+	let cart = $state<CartLine[]>([]);
+	let discount = $state('');
+	let payment = $state<Payment>('cash');
 	let error = $state('');
+	let lastSale = $state<Sale | null>(null);
+	let scanBox: HTMLInputElement;
 
-	let kind = $state<Kind>('book');
-	let title = $state('');
-	let isbn = $state('');
-	let series = $state('');
-	let issue = $state('');
-	let price = $state('');
-	let stock = $state('0');
+	const sub = $derived(subtotal(cart));
+	const discountCents = $derived(discount.trim() ? parseCents(discount) : 0);
+	const total = $derived(sub - (discountCents ?? 0));
+	const short = $derived(shortLines(cart));
 
-	async function refresh() {
+	function add(p: Product) {
+		cart = addToCart(cart, p);
+		input = '';
+		matches = [];
+		error = '';
+		scanBox.focus();
+	}
+
+	// Enter: a scanned code adds at once; text shows matches to pick from.
+	async function lookup(e: SubmitEvent) {
+		e.preventDefault();
+		error = '';
+		if (!input.trim()) return;
 		try {
-			info = await api.appInfo();
-			results = await api.searchProducts(query);
-			error = '';
-		} catch (e) {
-			error = String(e);
+			const hit = await api.findByCode(input);
+			if (hit) return add(hit);
+			matches = await api.searchProducts(input);
+			if (matches.length === 1) add(matches[0]);
+			else if (matches.length === 0) error = `Nothing found for "${input}"`;
+		} catch (err) {
+			error = String(err);
 		}
 	}
 
-	async function add(event: SubmitEvent) {
-		event.preventDefault();
-		const cents = parseCents(price);
-		if (cents === null) {
-			error = 'Price is not a valid amount';
+	async function complete() {
+		error = '';
+		if (discountCents === null) {
+			error = 'Discount is not a valid amount';
 			return;
 		}
 		try {
-			await api.createProduct({
-				kind,
-				title,
-				isbn,
-				series,
-				issue_number: issue,
-				price_cents: cents,
-				initial_stock: Number(stock) || 0
+			lastSale = await api.createSale({
+				items: cart.map((l) => ({ product_id: l.product.id, qty: l.qty })),
+				payment_method: payment,
+				discount_cents: discountCents
 			});
-			title = isbn = series = issue = price = '';
-			stock = '0';
-			await refresh();
-		} catch (e) {
-			error = String(e);
+			cart = [];
+			discount = '';
+			payment = 'cash';
+			scanBox.focus();
+		} catch (err) {
+			error = String(err);
 		}
 	}
 
-	$effect(() => {
-		void query;
-		refresh();
-	});
+	function onkeydown(e: KeyboardEvent) {
+		if (e.key === 'F12' && cart.length) {
+			e.preventDefault();
+			complete();
+		}
+	}
 </script>
 
-<header>
-	<strong>Library System</strong>
-	{#if info}<span>
-			v{info.version} · schema {info.schema_version} · {info.product_count} products
-		</span>{/if}
-</header>
+<svelte:window {onkeydown} />
 
-<main>
-	{#if error}<p class="error" role="alert">{error}</p>{/if}
+<h1>Sale</h1>
+{#if error}<p class="error" role="alert">{error}</p>{/if}
+{#if lastSale}
+	<p class="ok">
+		Sale #{lastSale.id} saved: {formatCents(lastSale.total_cents)} ({lastSale.payment_method}).
+	</p>
+{/if}
 
-	<form onsubmit={add}>
-		<select bind:value={kind} aria-label="Kind">
-			<option value="book">Book</option>
-			<option value="comic">Comic</option>
-			<option value="other">Other</option>
-		</select>
-		<input bind:value={title} placeholder="Title" required />
-		<input bind:value={isbn} placeholder="ISBN" />
-		<input bind:value={series} placeholder="Series" />
-		<input bind:value={issue} placeholder="Issue" size="5" />
-		<input bind:value={price} placeholder="Price" size="8" required />
-		<input bind:value={stock} placeholder="Stock" size="5" type="number" min="0" />
-		<button>Add</button>
-	</form>
-
+<form class="row" onsubmit={lookup}>
+	<!-- svelte-ignore a11y_autofocus -->
 	<input
-		class="search"
-		type="search"
-		bind:value={query}
-		placeholder="Search title, author, series, ISBN or barcode"
+		bind:this={scanBox}
+		bind:value={input}
+		placeholder="Scan barcode / ISBN or type a title, then Enter"
+		style="flex: 1"
+		autofocus
 	/>
+	<button>Add</button>
+</form>
 
+{#if matches.length > 1}
 	<table>
 		<thead>
 			<tr>
-				<th>Kind</th><th>Title</th><th>Series #</th><th>ISBN</th><th class="num">Price</th><th
-					class="num"
-				>
-					Stock
-				</th>
+				<th>Pick one</th><th>Series #</th><th class="num">Price</th><th class="num">Stock</th>
 			</tr>
 		</thead>
 		<tbody>
-			{#each results as p (p.id)}
-				<tr>
-					<td>{p.kind}</td>
+			{#each matches as p (p.id)}
+				<tr class="clickable" onclick={() => add(p)}>
 					<td>{p.title}</td>
 					<td>{p.series ?? ''} {p.issue_number ?? ''}</td>
-					<td>{p.isbn ?? ''}</td>
 					<td class="num">{formatCents(p.price_cents)}</td>
 					<td class="num">{p.stock_qty}</td>
 				</tr>
-			{:else}
-				<tr><td colspan="6">No products.</td></tr>
 			{/each}
 		</tbody>
 	</table>
-</main>
+{/if}
+
+<h2>Cart</h2>
+<table>
+	<thead>
+		<tr>
+			<th>Item</th><th class="num">Unit</th><th class="num">Qty</th><th class="num">Total</th><th
+			></th>
+		</tr>
+	</thead>
+	<tbody>
+		{#each cart as l (l.product.id)}
+			<tr>
+				<td>
+					{l.product.title}
+					{#if l.qty > l.product.stock_qty}<span class="error-text">
+							(only {l.product.stock_qty} in stock)
+						</span>{/if}
+				</td>
+				<td class="num">{formatCents(l.product.price_cents)}</td>
+				<td class="num">
+					<input
+						class="num"
+						type="number"
+						min="0"
+						value={l.qty}
+						onchange={(e) => (cart = setQty(cart, l.product.id, Number(e.currentTarget.value)))}
+						aria-label="Quantity"
+					/>
+				</td>
+				<td class="num">{formatCents(l.product.price_cents * l.qty)}</td>
+				<td>
+					<button class="secondary" onclick={() => (cart = setQty(cart, l.product.id, 0))}>
+						Remove
+					</button>
+				</td>
+			</tr>
+		{:else}
+			<tr><td colspan="5" class="muted">Empty. Scan or search to add items.</td></tr>
+		{/each}
+	</tbody>
+</table>
+
+<div class="totals">
+	<span>Subtotal <b>{formatCents(sub)}</b></span>
+	<label>Discount <input class="num" bind:value={discount} placeholder="0.00" /></label>
+	<label>
+		Payment
+		<select bind:value={payment}>
+			<option value="cash">Cash</option>
+			<option value="card">Card</option>
+			<option value="transfer">Transfer</option>
+			<option value="other">Other</option>
+		</select>
+	</label>
+	<span class="total">Total {formatCents(Math.max(total, 0))}</span>
+	<button disabled={!cart.length || short.length > 0} onclick={complete}>
+		Complete sale <kbd>F12</kbd>
+	</button>
+</div>
 
 <style>
-	header {
-		display: flex;
-		gap: 12px;
-		align-items: baseline;
-		padding: 6px 10px;
-		background: var(--ink);
-		color: #fff;
-	}
-	header span {
-		color: #c8c8c8;
-		font-size: 12px;
-	}
-	main {
-		padding: 10px;
-		display: grid;
-		gap: 8px;
-	}
-	form {
+	.totals {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 4px;
+		gap: 16px;
+		align-items: center;
+		justify-content: flex-end;
+		margin-top: 8px;
+		padding: 8px;
+		background: var(--panel);
+		border: 1px solid var(--line);
 	}
-	input[type='number'] {
-		width: 6em;
+	.total {
+		font-size: 18px;
+		font-weight: 700;
 	}
-	.search {
-		width: 100%;
-	}
-	.error {
-		margin: 0;
-		padding: 6px;
-		border: 1px solid var(--danger);
+	.error-text {
 		color: var(--danger);
-		background: #fff;
+	}
+	h2 {
+		margin-top: 12px;
 	}
 </style>

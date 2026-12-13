@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatCents, parseCents } from './money.ts';
+import { formatCents, parseCents, parsePercentBp, parseSignedCents } from './money.ts';
 
 describe('parseCents', () => {
 	it.each([
@@ -23,5 +23,28 @@ describe('parseCents', () => {
 describe('formatCents', () => {
 	it('formats cents as currency', () => {
 		expect(formatCents(123499, 'en-US')).toBe('$1,234.99');
+	});
+});
+
+describe('parseSignedCents', () => {
+	it('handles signs', () => {
+		expect(parseSignedCents('-1.50')).toBe(-150);
+		expect(parseSignedCents('2')).toBe(200);
+		expect(parseSignedCents('-x')).toBeNull();
+	});
+});
+
+describe('parsePercentBp', () => {
+	it.each([
+		['10', 1000],
+		['-2.5', -250],
+		['7,5%', 750],
+		['0.25', 25]
+	])('%s -> %d', (input, bp) => {
+		expect(parsePercentBp(input)).toBe(bp);
+	});
+
+	it.each(['', 'ten', '1.234', '--1'])('rejects %j', (input) => {
+		expect(parsePercentBp(input)).toBeNull();
 	});
 });

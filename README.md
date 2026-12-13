@@ -3,7 +3,13 @@
 Desktop point of sale and inventory for bookstores and comic book shops:
 catalog, stock, prices and sales. Built to run well on low-end PCs.
 
-> Status: step 1 (base). See the plan in Trailhead, project "Library-Manager".
+> Status: step 2 (core MVP): sale screen, catalog with stock, bulk price change, daily sales.
+> See the plan in Trailhead, project "Library-Manager".
+
+## Keys
+
+`F1` Sale · `F2` Catalog · `F3` Bulk prices · `F4` Sales · `F12` Complete sale. A barcode scanner works as
+keyboard input in the Sale screen: scan, and the item goes in the cart.
 
 ## Stack
 

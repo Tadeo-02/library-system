@@ -12,7 +12,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    fn as_str(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
             Kind::Book => "book",
             Kind::Comic => "comic",
@@ -121,6 +121,67 @@ pub fn create(conn: &Connection, p: NewProduct) -> Result<Product> {
     get(conn, id)
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct ProductUpdate {
+    pub kind: Kind,
+    pub isbn: Option<String>,
+    pub barcode: Option<String>,
+    pub title: String,
+    pub authors: Option<String>,
+    pub series: Option<String>,
+    pub issue_number: Option<String>,
+    pub price_cents: i64,
+}
+
+/// Edit a product. Stock is not editable here: use stock movements.
+pub fn update(conn: &Connection, id: i64, p: ProductUpdate) -> Result<Product> {
+    let title = p.title.trim();
+    if title.is_empty() {
+        return Err(Error::Invalid("title is required".into()));
+    }
+    if p.price_cents < 0 {
+        return Err(Error::Invalid("price can't be negative".into()));
+    }
+    let n = conn.execute(
+        "UPDATE products
+            SET kind = ?2, isbn = ?3, barcode = ?4, title = ?5, authors = ?6, series = ?7,
+                issue_number = ?8, price_cents = ?9, updated_at = datetime('now')
+          WHERE id = ?1",
+        params![
+            id,
+            p.kind.as_str(),
+            blank_to_none(p.isbn),
+            blank_to_none(p.barcode),
+            title,
+            blank_to_none(p.authors),
+            blank_to_none(p.series),
+            blank_to_none(p.issue_number),
+            p.price_cents,
+        ],
+    )?;
+    if n == 0 {
+        return Err(Error::NotFound);
+    }
+    get(conn, id)
+}
+
+/// Find one active product by exact ISBN or barcode (scanner input).
+pub fn find_by_code(conn: &Connection, code: &str) -> Result<Option<Product>> {
+    let code = code.trim();
+    if code.is_empty() {
+        return Ok(None);
+    }
+    Ok(conn
+        .query_row(
+            &format!(
+                "SELECT {COLUMNS} FROM products WHERE active = 1 AND (isbn = ?1 OR barcode = ?1) LIMIT 1"
+            ),
+            [code],
+            from_row,
+        )
+        .optional()?)
+}
+
 pub fn get(conn: &Connection, id: i64) -> Result<Product> {
     conn.query_row(
         &format!("SELECT {COLUMNS} FROM products WHERE id = ?1"),
@@ -134,6 +195,22 @@ pub fn get(conn: &Connection, id: i64) -> Result<Product> {
 /// Search active products by title, author, series, ISBN or barcode.
 /// An exact ISBN/barcode match (a scanner read) comes first.
 pub fn search(conn: &Connection, query: &str, limit: u32) -> Result<Vec<Product>> {
+    search_filtered(conn, query, &Filter::default(), limit)
+}
+
+/// Extra filters for the catalog, e.g. "every comic that costs 4.99".
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Filter {
+    pub kind: Option<Kind>,
+    pub price_cents: Option<i64>,
+}
+
+pub fn search_filtered(
+    conn: &Connection,
+    query: &str,
+    filter: &Filter,
+    limit: u32,
+) -> Result<Vec<Product>> {
     let q = query.trim();
     let like = format!(
         "%{}%",
@@ -146,19 +223,30 @@ pub fn search(conn: &Connection, query: &str, limit: u32) -> Result<Vec<Product>
           WHERE active = 1
             AND (?1 = '' OR title LIKE ?2 ESCAPE '\\' OR authors LIKE ?2 ESCAPE '\\'
                  OR series LIKE ?2 ESCAPE '\\' OR isbn = ?1 OR barcode = ?1)
+            AND (?4 IS NULL OR kind = ?4)
+            AND (?5 IS NULL OR price_cents = ?5)
           ORDER BY (isbn = ?1 OR barcode = ?1) DESC, title COLLATE NOCASE, series, issue_number
           LIMIT ?3"
     ))?;
-    let rows = stmt.query_map(params![q, like, limit], from_row)?;
+    let rows = stmt.query_map(
+        params![
+            q,
+            like,
+            limit,
+            filter.kind.map(Kind::as_str),
+            filter.price_cents
+        ],
+        from_row,
+    )?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::db::open_in_memory;
 
-    fn comic(title: &str, issue: &str, price: i64, stock: i64) -> NewProduct {
+    pub(crate) fn comic(title: &str, issue: &str, price: i64, stock: i64) -> NewProduct {
         NewProduct {
             kind: Kind::Comic,
             isbn: None,
@@ -226,6 +314,51 @@ mod tests {
         assert_eq!(hits[0].title, "Saga Deluxe");
         assert_eq!(search(&conn, "", 50).unwrap().len(), 3);
         assert!(search(&conn, "100%", 50).unwrap().is_empty());
+    }
+
+    #[test]
+    fn update_edits_fields_and_keeps_stock() {
+        let conn = open_in_memory().unwrap();
+        let p = create(&conn, comic("Saga", "1", 399, 4)).unwrap();
+        let u = update(
+            &conn,
+            p.id,
+            ProductUpdate {
+                kind: Kind::Comic,
+                isbn: None,
+                barcode: Some("777".into()),
+                title: "Saga Vol. 1".into(),
+                authors: None,
+                series: Some("Saga".into()),
+                issue_number: Some("1".into()),
+                price_cents: 1299,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            (u.title.as_str(), u.price_cents, u.stock_qty),
+            ("Saga Vol. 1", 1299, 4)
+        );
+        assert_eq!(find_by_code(&conn, "777").unwrap().unwrap().id, p.id);
+        assert!(find_by_code(&conn, "nope").unwrap().is_none());
+    }
+
+    #[test]
+    fn filter_by_kind_and_price() {
+        let conn = open_in_memory().unwrap();
+        create(&conn, comic("A", "1", 499, 0)).unwrap();
+        create(&conn, comic("B", "1", 499, 0)).unwrap();
+        create(&conn, comic("C", "1", 599, 0)).unwrap();
+        let f = Filter {
+            kind: Some(Kind::Comic),
+            price_cents: Some(499),
+        };
+        assert_eq!(search_filtered(&conn, "", &f, 50).unwrap().len(), 2);
+        let f = Filter {
+            kind: Some(Kind::Book),
+            price_cents: None,
+        };
+        assert!(search_filtered(&conn, "", &f, 50).unwrap().is_empty());
     }
 
     #[test]

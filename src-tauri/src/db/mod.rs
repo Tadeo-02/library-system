@@ -1,7 +1,10 @@
 //! SQLite access. Every function takes a `&Connection` so tests can use an
 //! in-memory database.
 
+pub mod prices;
 pub mod products;
+pub mod sales;
+pub mod stock;
 
 use rusqlite::Connection;
 use std::path::Path;
