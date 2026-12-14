@@ -24,27 +24,27 @@
 	<input
 		type="search"
 		bind:value={choice.query}
-		placeholder="Search title, author, series, ISBN or barcode"
-		aria-label="Search products"
+		placeholder="Buscar por título, autor, serie, ISBN o código de barras"
+		aria-label="Buscar productos"
 	/>
 	{@render children?.()}
 </div>
 <div class="more">
-	<select bind:value={choice.kind} aria-label="Kind">
-		<option value="">All kinds</option>
-		<option value="book">Books</option>
-		<option value="comic">Comics</option>
-		<option value="other">Other</option>
+	<select bind:value={choice.kind} aria-label="Clase">
+		<option value="">Clase: todo</option>
+		<option value="book">Libros</option>
+		<option value="comic">Cómics</option>
+		<option value="other">Otros</option>
 	</select>
 	{#if options?.publishers.length}
-		<select bind:value={choice.publisher} aria-label="Publisher">
-			<option value="">All publishers</option>
+		<select bind:value={choice.publisher} aria-label="Editorial">
+			<option value="">Editorial: todas</option>
 			{#each options.publishers as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
 		</select>
 	{/if}
 	{#if options?.series.length}
-		<select bind:value={choice.series} aria-label="Series">
-			<option value="">All series</option>
+		<select bind:value={choice.series} aria-label="Serie">
+			<option value="">Serie: todas</option>
 			{#each options.series as s (s)}<option value={s}>{s}</option>{/each}
 		</select>
 	{/if}
@@ -57,7 +57,7 @@
 				choice.tags = { ...choice.tags, [g.key]: id ? Number(id) : '' };
 			}}
 		>
-			<option value="">{g.name}: any</option>
+			<option value="">{g.name}: todo</option>
 			{#each g.tags.filter((t) => t.products) as t (t.id)}
 				<option value={t.id}>{t.name} ({t.products})</option>
 			{/each}
@@ -68,7 +68,7 @@
 		disabled={!filtered}
 		onclick={() => (choice = { ...noFilters(), query: choice.query })}
 	>
-		Clear filters
+		Limpiar filtros
 	</button>
 </div>
 

@@ -55,7 +55,7 @@
 					<button
 						type="button"
 						class="secondary small"
-						aria-label="Remove {t.name}"
+						aria-label="Quitar {t.name}"
 						onclick={() => (picked = picked.filter((id) => id !== t.id))}
 					>
 						×
@@ -64,19 +64,19 @@
 			{/each}
 			{#if adding === g.key}
 				<!-- svelte-ignore a11y_autofocus -->
-				<input bind:value={name} {onkeydown} aria-label="New {g.name} tag" autofocus />
-				<button type="button" class="small" onclick={create}>Add</button>
+				<input bind:value={name} {onkeydown} aria-label="Etiqueta nueva de {g.name}" autofocus />
+				<button type="button" class="small" onclick={create}>Agregar</button>
 				<button type="button" class="secondary small" onclick={() => (adding = null)}>
-					Cancel
+					Cancelar
 				</button>
 				{#if error}<span class="warn">{error}</span>{/if}
 			{:else}
-				<select aria-label="Add {g.name} tag" onchange={(e) => choose(g.key, e)}>
-					<option value="">Add…</option>
+				<select aria-label="Agregar etiqueta de {g.name}" onchange={(e) => choose(g.key, e)}>
+					<option value="">Agregar…</option>
 					{#each g.tags.filter((t) => !picked.includes(t.id)) as t (t.id)}
 						<option value={t.id}>{t.name}</option>
 					{/each}
-					<option value={NEW}>New tag…</option>
+					<option value={NEW}>Etiqueta nueva…</option>
 				</select>
 			{/if}
 		</div>
@@ -101,7 +101,7 @@
 		gap: 4px;
 	}
 	select {
-		width: 6.5em;
+		width: 8em;
 	}
 	input {
 		flex: 1;

@@ -1,10 +1,26 @@
 /** Money is handled as integer cents everywhere. Never floats. */
 
-export function formatCents(cents: number, locale?: string, currency = 'USD'): string {
-	return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(cents / 100);
+const pesos = (decimals: number) =>
+	new Intl.NumberFormat('es-AR', {
+		style: 'currency',
+		currency: 'ARS',
+		minimumFractionDigits: decimals,
+		maximumFractionDigits: decimals
+	});
+const whole = pesos(0);
+const withCents = pesos(2);
+
+/** "$ 9.090", or "$ 9.090,50" when there are cents. */
+export function formatCents(cents: number): string {
+	return (cents % 100 === 0 ? whole : withCents).format(cents / 100);
 }
 
-/** Parse a typed price like "12", "12.5", "12,50" or "$1,234.99" into cents. */
+/** A price to edit in a text box: "9090" or "9090,50". */
+export function centsToInput(cents: number): string {
+	return cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2).replace('.', ',');
+}
+
+/** Parse a typed price like "12", "12.5", "9.000", "9.000,50" or "$1,234.99" into cents. */
 export function parseCents(input: string): number | null {
 	let s = input.trim().replace(/[^\d.,-]/g, '');
 	if (!s || s.startsWith('-')) return null;

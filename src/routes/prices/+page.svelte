@@ -7,6 +7,7 @@
 		type Product,
 		type ProductOptions
 	} from '#lib/api.ts';
+	import { count } from '#lib/labels.ts';
 	import { formatCents, parseCents, parsePercentBp, parseSignedCents } from '#lib/money.ts';
 	import { noFilters, seriesLabel, toFilter } from '#lib/product.ts';
 	import ProductFilters from '#lib/ProductFilters.svelte';
@@ -35,7 +36,7 @@
 		const request = ++latest;
 		const price = samePrice.trim() ? parseCents(samePrice) : null;
 		if (samePrice.trim() && price === null) {
-			error = 'Price filter is not a valid amount';
+			error = 'El precio del filtro no es un monto válido';
 			return;
 		}
 		try {
@@ -94,7 +95,7 @@
 
 	function change() {
 		const v = parsedValue();
-		if (v === null) throw new Error('Enter a valid value');
+		if (v === null) throw new Error('Escribir un valor válido');
 		return {
 			product_ids: [...picked],
 			mode,
@@ -117,7 +118,7 @@
 	async function apply() {
 		try {
 			const res = await api.applyPriceChange(change());
-			notice = `Updated ${res.changed} price(s). Saved as change #${res.batch_id}.`;
+			notice = `${res.changed === 1 ? 'Se actualizó' : 'Se actualizaron'} ${count(res.changed, 'precio', 'precios')}. Guardado como cambio #${res.batch_id}.`;
 			error = '';
 			preview = [];
 			picked.clear();
@@ -131,25 +132,24 @@
 
 <div class="layout">
 	<section class="list">
-		<h1>Bulk prices</h1>
+		<h1>Cambiar precios</h1>
 		<p class="muted intro">
-			Pick products (e.g. every comic at the same price, or a whole publisher line), then set a new
-			price, add or take off an amount, or raise or lower by a percentage.
+			Elegir productos (por ejemplo, todos los que tienen el mismo precio, o una línea entera) y
+			después fijar un precio, sumar o restar un monto, o cambiar por porcentaje.
 		</p>
 		<ProductFilters bind:choice {options}>
 			<label class="same">
-				<span class="label">Price is</span>
-				<input class="num" bind:value={samePrice} placeholder="any" />
+				<span class="label">Precio actual</span>
+				<input class="num" bind:value={samePrice} placeholder="todos" />
 			</label>
 		</ProductFilters>
 		<div class="count">
 			<button class="secondary small" disabled={!matchIds.length} onclick={toggleAll}>
-				{allPicked ? 'Unpick' : 'Pick'} all {matchIds.length}
+				{allPicked ? 'Quitar' : 'Elegir'} todos ({matchIds.length})
 			</button>
 			<span class="muted" role="status">
-				{matchIds.length}
-				{matchIds.length === 1 ? 'match' : 'matches'}{matchIds.length > rows.length
-					? `, first ${rows.length} shown`
+				{count(matchIds.length, 'resultado', 'resultados')}{matchIds.length > rows.length
+					? `, se muestran los primeros ${rows.length}`
 					: ''}
 			</span>
 		</div>
@@ -162,10 +162,10 @@
 							type="checkbox"
 							checked={allPicked}
 							onchange={toggleAll}
-							aria-label="Pick all {matchIds.length} matches"
+							aria-label="Elegir los {matchIds.length} resultados"
 						/>
 					</th>
-					<th>Title</th><th>Series #</th><th class="num">Price</th>
+					<th>Título</th><th>Serie</th><th class="num">Precio</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -177,7 +177,7 @@
 								checked={picked.has(p.id)}
 								onclick={(e) => e.stopPropagation()}
 								onchange={() => toggle(p.id)}
-								aria-label="Pick {p.title}"
+								aria-label="Elegir {p.title}"
 							/>
 						</td>
 						<td><ProductName product={p} /></td>
@@ -185,60 +185,60 @@
 						<td class="num">{formatCents(p.price_cents)}</td>
 					</tr>
 				{:else}
-					<tr><td colspan="4" class="empty">No products match.</td></tr>
+					<tr><td colspan="4" class="empty">Ningún producto coincide.</td></tr>
 				{/each}
 			</tbody>
 		</table>
 	</section>
 
 	<aside class="panel">
-		<h2><span>Change</span><span>{picked.size} picked</span></h2>
+		<h2><span>Cambio</span><span>{count(picked.size, 'elegido', 'elegidos')}</span></h2>
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 		{#if notice}<p class="ok" role="status">{notice}</p>{/if}
 		<div class="form">
 			<label>
-				<span class="label">Change</span>
+				<span class="label">Cambio</span>
 				<select bind:value={mode}>
-					<option value="percent">Change by %</option>
-					<option value="amount">Change by amount</option>
-					<option value="set">Set price to</option>
+					<option value="percent">Cambiar por %</option>
+					<option value="amount">Sumar o restar</option>
+					<option value="set">Fijar precio</option>
 				</select>
 			</label>
 			<label>
-				<span class="label">Value</span>
+				<span class="label">Valor</span>
 				<input
 					class="num"
 					bind:value
-					placeholder={mode === 'percent'
-						? '10 or -5'
-						: mode === 'amount'
-							? '1.00 or -0.50'
-							: '9.99'}
+					placeholder={mode === 'percent' ? '10 o -5' : mode === 'amount' ? '500 o -500' : '9.000'}
 				/>
 			</label>
 			<label>
-				<span class="label">Round to</span>
+				<span class="label">Redondeo</span>
 				<select bind:value={roundTo}>
-					<option value="1">0.01</option>
-					<option value="5">0.05</option>
-					<option value="10">0.10</option>
-					<option value="50">0.50</option>
-					<option value="100">1.00</option>
+					<option value="1">Sin redondeo</option>
+					<option value="100">$ 1</option>
+					<option value="1000">$ 10</option>
+					<option value="5000">$ 50</option>
+					<option value="10000">$ 100</option>
+					<option value="50000">$ 500</option>
+					<option value="100000">$ 1.000</option>
 				</select>
 			</label>
 			<label>
-				<span class="label">Note</span>
-				<input bind:value={note} placeholder="e.g. supplier raise" />
+				<span class="label">Nota</span>
+				<input bind:value={note} placeholder="ej.: aumento del proveedor" />
 			</label>
 		</div>
-		<button class="secondary wide" disabled={!picked.size} onclick={doPreview}>Preview</button>
+		<button class="secondary wide" disabled={!picked.size} onclick={doPreview}>Vista previa</button>
 
 		{#if preview.length}
-			<h2><span>Preview</span><span>{preview.length} products</span></h2>
+			<h2>
+				<span>Vista previa</span><span>{count(preview.length, 'producto', 'productos')}</span>
+			</h2>
 			<table class="preview">
 				<colgroup><col /><col class="c-price" /><col class="c-diff" /></colgroup>
 				<thead>
-					<tr><th>Title</th><th class="num">Old → new</th><th class="num">Diff</th></tr>
+					<tr><th>Título</th><th class="num">Antes → ahora</th><th class="num">Dif.</th></tr>
 				</thead>
 				<tbody>
 					{#each preview as l (l.product_id)}
@@ -254,7 +254,7 @@
 				</tbody>
 			</table>
 			<button class="primary wide apply" onclick={apply}>
-				Apply to {preview.length} product(s)
+				Aplicar a {count(preview.length, 'producto', 'productos')}
 			</button>
 		{/if}
 	</aside>

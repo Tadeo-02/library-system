@@ -163,7 +163,7 @@ fn checked_code(code: &Option<String>) -> Result<Option<String>> {
     };
     if is_rounded_code(&code) {
         return Err(Error::Invalid(format!(
-            "{code} was rounded by a spreadsheet, scan the real code"
+            "Una planilla redondeó el código {code}. Escanear el código real"
         )));
     }
     Ok(Some(code))
@@ -179,10 +179,12 @@ pub fn create(conn: &Connection, p: &NewProduct) -> Result<Product> {
 /// `create` without its own transaction, for callers that add many products in one.
 pub fn insert(conn: &Connection, p: &NewProduct) -> Result<i64> {
     if p.initial_stock < 0 {
-        return Err(Error::Invalid("initial stock can't be negative".into()));
+        return Err(Error::Invalid(
+            "El stock inicial no puede ser negativo".into(),
+        ));
     }
     if p.fields.price_cents < 0 {
-        return Err(Error::Invalid("price can't be negative".into()));
+        return Err(Error::Invalid("El precio no puede ser negativo".into()));
     }
     // The price goes in here, so setting it doesn't count as a price change in the history.
     conn.execute(
@@ -212,21 +214,21 @@ pub fn update(conn: &Connection, id: i64, fields: &Fields) -> Result<Product> {
 fn write_fields(conn: &Connection, id: i64, f: &Fields) -> Result<()> {
     let title = f.title.trim();
     if title.is_empty() {
-        return Err(Error::Invalid("title is required".into()));
+        return Err(Error::Invalid("Falta el título".into()));
     }
     if f.price_cents < 0 {
-        return Err(Error::Invalid("price can't be negative".into()));
+        return Err(Error::Invalid("El precio no puede ser negativo".into()));
     }
     if f.pages.is_some_and(|n| n <= 0) || f.series_total.is_some_and(|n| n <= 0) {
         return Err(Error::Invalid(
-            "pages and series total must be above zero".into(),
+            "Las páginas y el total de la serie tienen que ser más de cero".into(),
         ));
     }
     let release_date = blank_to_none(&f.release_date);
     if let Some(date) = release_date {
         let valid: bool = conn.query_row("SELECT ?1 IS date(?1)", [date], |r| r.get(0))?;
         if !valid {
-            return Err(Error::Invalid("release date must be YYYY-MM-DD".into()));
+            return Err(Error::Invalid("La fecha de salida no es válida".into()));
         }
     }
     let isbn = checked_code(&f.isbn)?;
@@ -287,7 +289,7 @@ fn ensure_publisher(conn: &Connection, name: &str) -> Result<i64> {
 }
 
 /// The end of the "shared code" message. The UI looks for it to offer "save anyway".
-const SHARED_CODE: &str = "already uses this code";
+const SHARED_CODE: &str = "ya usa este código";
 
 /// Refuse a code another product has, unless this product already had it.
 fn check_not_shared(conn: &Connection, id: i64, code: &str) -> Result<()> {

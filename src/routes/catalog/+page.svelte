@@ -10,6 +10,7 @@
 		type StockReason,
 		localTime
 	} from '#lib/api.ts';
+	import { count, reasonLabel } from '#lib/labels.ts';
 	import { formatCents } from '#lib/money.ts';
 	import { noFilters, seriesLabel, toFilter } from '#lib/product.ts';
 	import ProductFilters from '#lib/ProductFilters.svelte';
@@ -87,7 +88,7 @@
 		try {
 			await api.updateProduct(id, fields);
 			selected = await api.productDetail(id);
-			notice = 'Saved.';
+			notice = 'Guardado.';
 			await Promise.all([load(), loadOptions()]);
 		} catch (e) {
 			saveFailed(e, () => save({ ...fields, allow_shared_code: true }));
@@ -100,7 +101,7 @@
 			const p = await api.createProduct({ ...fields, initial_stock: initialStock });
 			await Promise.all([load(), loadOptions()]);
 			await select(p.id);
-			notice = `Added "${p.title}".`;
+			notice = `Se agregó "${p.title}".`;
 		} catch (e) {
 			saveFailed(e, () => create({ ...fields, allow_shared_code: true }, initialStock));
 		}
@@ -111,7 +112,7 @@
 		if (!selected) return;
 		const n = Math.abs(Math.trunc(Number(qty)));
 		if (!n) {
-			error = 'Enter a quantity';
+			error = 'Escribir una cantidad';
 			return;
 		}
 		// Losses remove stock; adjustments use the sign typed.
@@ -121,7 +122,7 @@
 			selected = { ...selected, stock_qty: p.stock_qty };
 			movements = await api.stockMovements(selected.id);
 			qty = note = '';
-			notice = 'Stock updated.';
+			notice = 'Stock actualizado.';
 			error = '';
 			await load();
 		} catch (err) {
@@ -132,22 +133,21 @@
 
 <div class="layout">
 	<section class="list">
-		<h1>Catalog</h1>
+		<h1>Catálogo</h1>
 		<ProductFilters bind:choice {options}>
 			<button onclick={() => ((creating = true), (selected = null), clearMessages())}>
-				New product
+				Producto nuevo
 			</button>
 		</ProductFilters>
 		<p class="muted count" role="status">
-			{total}
-			{total === 1 ? 'product' : 'products'}{total > rows.length
-				? `, first ${rows.length} shown. Search or filter to narrow it down.`
+			{count(total, 'producto', 'productos')}{total > rows.length
+				? `, se muestran los primeros ${rows.length}. Buscar o filtrar para ver menos.`
 				: ''}
 		</p>
 		<table>
 			<thead>
 				<tr>
-					<th>ISBN / barcode</th><th>Title</th><th>Series #</th><th class="num">Price</th><th
+					<th>ISBN / código</th><th>Título</th><th>Serie</th><th class="num">Precio</th><th
 						class="num"
 					>
 						Stock
@@ -164,7 +164,7 @@
 						<td class="num" class:warn={p.stock_qty <= 0}>{p.stock_qty}</td>
 					</tr>
 				{:else}
-					<tr><td colspan="5" class="empty">No products match.</td></tr>
+					<tr><td colspan="5" class="empty">Ningún producto coincide.</td></tr>
 				{/each}
 			</tbody>
 		</table>
@@ -176,68 +176,68 @@
 				{error}
 				{#if saveAnyway}
 					<p class="anyway">
-						Right for variant covers and reprints. If not, check the code.
-						<button class="secondary small" onclick={saveAnyway}>Save anyway</button>
+						Es normal en tapas variantes y reimpresiones. Si no, revisar el código.
+						<button class="secondary small" onclick={saveAnyway}>Guardar igual</button>
 					</p>
 				{/if}
 			</div>
 		{/if}
 		{#if notice}<p class="ok" role="status">{notice}</p>{/if}
 		{#if creating}
-			<h2>New product</h2>
+			<h2>Producto nuevo</h2>
 			<ProductForm
 				{options}
-				submitLabel="Add product"
+				submitLabel="Agregar producto"
 				onsubmit={create}
 				onoptionschange={loadOptions}
 			/>
 		{:else if selected}
-			<h2><span>Edit</span><span class="muted">#{selected.id}</span></h2>
+			<h2><span>Editar</span><span class="muted">#{selected.id}</span></h2>
 			<p class="panel-title">{selected.title}</p>
 
-			<h2><span>Stock</span><span>{selected.stock_qty} in stock</span></h2>
+			<h2><span>Stock</span><span>{selected.stock_qty} en stock</span></h2>
 			<form class="move" onsubmit={moveStock}>
-				<select bind:value={reason} aria-label="Reason">
-					<option value="purchase">Purchase (in)</option>
-					<option value="return">Customer return (in)</option>
-					<option value="loss">Loss / damaged (out)</option>
-					<option value="adjustment">Count fix (+/-)</option>
+				<select bind:value={reason} aria-label="Motivo">
+					<option value="purchase">Compra (entra)</option>
+					<option value="return">Devolución (entra)</option>
+					<option value="loss">Pérdida o daño (sale)</option>
+					<option value="adjustment">Ajuste de conteo (+/-)</option>
 				</select>
-				<input class="num" bind:value={qty} placeholder="Qty" aria-label="Quantity" />
-				<input bind:value={note} placeholder="Note" aria-label="Note" />
-				<button>Apply</button>
+				<input class="num" bind:value={qty} placeholder="Cant." aria-label="Cantidad" />
+				<input bind:value={note} placeholder="Nota" aria-label="Nota" />
+				<button>Aplicar</button>
 			</form>
 			<table>
 				<thead>
-					<tr><th>When</th><th>Reason</th><th class="num">Qty</th><th>Note</th></tr>
+					<tr><th>Fecha</th><th>Motivo</th><th class="num">Cant.</th><th>Nota</th></tr>
 				</thead>
 				<tbody>
 					{#each movements as m (m.id)}
 						<tr>
 							<td>{localTime(m.created_at, true)}</td>
-							<td>{m.reason}{m.sale_id ? ` #${m.sale_id}` : ''}</td>
+							<td>{reasonLabel(m.reason)}{m.sale_id ? ` #${m.sale_id}` : ''}</td>
 							<td class="num">{m.qty_delta > 0 ? '+' : ''}{m.qty_delta}</td>
 							<td>{m.note ?? ''}</td>
 						</tr>
 					{:else}
-						<tr><td colspan="4" class="empty">No stock movements yet.</td></tr>
+						<tr><td colspan="4" class="empty">Todavía no hay movimientos de stock.</td></tr>
 					{/each}
 				</tbody>
 			</table>
 
-			<h2>Details</h2>
+			<h2>Datos</h2>
 			{#key selected.id}
 				<ProductForm
 					initial={selected}
 					{options}
-					submitLabel="Save"
+					submitLabel="Guardar"
 					onsubmit={save}
 					onoptionschange={loadOptions}
 				/>
 			{/key}
 		{:else}
-			<h2>Product</h2>
-			<p class="muted">Pick a product to edit it or change its stock, or add a new one.</p>
+			<h2>Producto</h2>
+			<p class="muted">Elegir un producto para editarlo o cambiar su stock, o agregar uno nuevo.</p>
 		{/if}
 	</aside>
 </div>
@@ -274,7 +274,7 @@
 	}
 	.move {
 		display: grid;
-		grid-template-columns: 1fr 5em;
+		grid-template-columns: minmax(0, 1fr) 6.5em;
 		gap: 6px;
 		margin-bottom: 8px;
 	}

@@ -61,14 +61,14 @@ pub fn list(conn: &Connection) -> Result<Vec<TagGroup>> {
 pub fn ensure(conn: &Connection, group: &str, name: &str) -> Result<i64> {
     let name = name.trim();
     if name.is_empty() {
-        return Err(Error::Invalid("tag name is required".into()));
+        return Err(Error::Invalid("La etiqueta necesita un nombre".into()));
     }
     let group_id: i64 = conn
         .query_row("SELECT id FROM tag_groups WHERE key = ?1", [group], |r| {
             r.get(0)
         })
         .optional()?
-        .ok_or_else(|| Error::Invalid(format!("unknown tag group \"{group}\"")))?;
+        .ok_or_else(|| Error::Invalid(format!("No existe el grupo de etiquetas \"{group}\"")))?;
     conn.execute(
         "INSERT INTO tags (group_id, name) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
         params![group_id, name],

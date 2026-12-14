@@ -91,7 +91,9 @@ impl Backups {
 
     pub fn set_keep(&self, keep: usize) -> Result<()> {
         if !(1..=KEEP_MAX).contains(&keep) {
-            return Err(Error::Invalid(format!("keep between 1 and {KEEP_MAX}")));
+            return Err(Error::Invalid(format!(
+                "Se pueden guardar entre 1 y {KEEP_MAX} copias"
+            )));
         }
         self.save_settings(&Settings {
             keep,
@@ -104,7 +106,7 @@ impl Backups {
             fs::create_dir_all(self.dir())?;
             if dir.canonicalize()? == self.dir().canonicalize()? {
                 return Err(Error::Invalid(
-                    "backups are already kept in that folder, pick another one".into(),
+                    "Las copias ya se guardan en esa carpeta. Elegir otra".into(),
                 ));
             }
         }
@@ -160,7 +162,7 @@ impl Backups {
         let extra_error = self
             .copy_to_extra(&name)
             .err()
-            .map(|e| format!("not copied to the second folder: {e}"));
+            .map(|e| format!("La copia no llegó a la segunda carpeta: {e}"));
         Ok(Made { name, extra_error })
     }
 
@@ -172,7 +174,7 @@ impl Backups {
         // Don't create it: an unplugged drive would leave the copy on this disk.
         if !extra.is_dir() {
             return Err(Error::Invalid(format!(
-                "{} is not connected",
+                "{} no está conectada",
                 extra.display()
             )));
         }
@@ -212,7 +214,7 @@ impl Backups {
             .iter()
             .any(|i| i.name == name && i.in_extra == in_extra)
         {
-            return Err(Error::Invalid("that backup is not there anymore".into()));
+            return Err(Error::Invalid("Esa copia ya no está".into()));
         }
         let dir = match self.settings().extra_dir {
             Some(extra) if in_extra => extra,
@@ -323,7 +325,7 @@ fn write_copy(conn: &Connection, path: &Path) -> Result<()> {
 fn check(conn: &Connection) -> Result<()> {
     let result: String = conn.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
     if result != "ok" {
-        return Err(Error::Invalid("the backup is damaged".into()));
+        return Err(Error::Invalid("La copia está dañada".into()));
     }
     Ok(())
 }
@@ -334,16 +336,16 @@ fn open_backup(path: &Path) -> Result<Connection> {
         path,
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
-    let damaged = |_| Error::Invalid("the backup is damaged".into());
+    let damaged = |_| Error::Invalid("La copia está dañada".into());
     let version = db::schema_version(&conn).map_err(|_| damaged(()))?;
     check(&conn).map_err(|_| damaged(()))?;
     if version > db::latest_schema_version() {
         return Err(Error::Invalid(
-            "the backup is from a newer version of the app, update the app first".into(),
+            "La copia es de una versión más nueva de la app. Actualizar la app primero".into(),
         ));
     }
     if version < 1 {
-        return Err(Error::Invalid("the backup is empty".into()));
+        return Err(Error::Invalid("La copia está vacía".into()));
     }
     Ok(conn)
 }
@@ -543,7 +545,7 @@ mod tests {
         // Unplugged: the backup is still made, with a warning.
         fs::remove_dir_all(&usb).unwrap();
         let made = b.create(&conn).unwrap();
-        assert!(made.extra_error.unwrap().contains("not connected"));
+        assert!(made.extra_error.unwrap().contains("no está conectada"));
         assert!(!usb.exists());
     }
 

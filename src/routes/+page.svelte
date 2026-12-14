@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { api, type Payment, type Product, type Sale } from '#lib/api.ts';
 	import { addToCart, setQty, shortLines, subtotal, type CartLine } from '#lib/cart.ts';
+	import { count, kindLabels, paymentLabels } from '#lib/labels.ts';
 	import { formatCents, parseCents } from '#lib/money.ts';
 	import { editionLabel, seriesLabel } from '#lib/product.ts';
 	import ProductName from '#lib/ProductName.svelte';
@@ -16,12 +17,7 @@
 	let last = $state<Product | null>(null);
 	let scanBox: HTMLInputElement;
 
-	const methods: { value: Payment; label: string }[] = [
-		{ value: 'cash', label: 'Cash' },
-		{ value: 'card', label: 'Card' },
-		{ value: 'transfer', label: 'Transfer' },
-		{ value: 'other', label: 'Other' }
-	];
+	const methods = Object.entries(paymentLabels) as [Payment, string][];
 
 	const sub = $derived(subtotal(cart));
 	const discountCents = $derived(discount.trim() ? parseCents(discount) : 0);
@@ -49,17 +45,17 @@
 			if (hits.length > 1) {
 				// Variant covers and reprints can share a code: the seller picks.
 				matches = hits;
-				matchNote = `${hits.length} products share this code`;
+				matchNote = `${hits.length} productos comparten este código`;
 				return;
 			}
 			const page = await api.searchProducts(input);
 			matches = page.items;
 			matchNote =
 				page.total > page.items.length
-					? `first ${page.items.length} of ${page.total} matches`
-					: `${page.total} matches`;
+					? `primeros ${page.items.length} de ${count(page.total, 'resultado', 'resultados')}`
+					: count(page.total, 'resultado', 'resultados');
 			if (matches.length === 1) add(matches[0]);
-			else if (matches.length === 0) error = `Nothing found for "${input}"`;
+			else if (matches.length === 0) error = `No hay resultados para "${input}"`;
 		} catch (err) {
 			error = String(err);
 		}
@@ -68,7 +64,7 @@
 	async function complete() {
 		error = '';
 		if (discountCents === null) {
-			error = 'Discount is not a valid amount';
+			error = 'El descuento no es un monto válido';
 			return;
 		}
 		try {
@@ -97,37 +93,39 @@
 
 <svelte:window {onkeydown} />
 
-<h1 class="visually-hidden">Sale</h1>
+<h1 class="visually-hidden">Vender</h1>
 
 <div class="sale">
 	<section class="work">
 		<form class="scan" onsubmit={lookup}>
-			<label for="scan" class="scan-label">Scan</label>
+			<label for="scan" class="scan-label">Escanear</label>
 			<!-- svelte-ignore a11y_autofocus -->
 			<input
 				id="scan"
 				bind:this={scanBox}
 				bind:value={input}
-				placeholder="Barcode / ISBN, or type a title, then Enter"
+				placeholder="Código de barras o ISBN, o escribir un título y Enter"
 				autocomplete="off"
 				autofocus
 			/>
-			<button class="secondary">Add</button>
+			<button class="secondary">Agregar</button>
 		</form>
 
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 		{#if lastSale}
 			<p class="ok" role="status">
-				Sale #{lastSale.id} saved: {formatCents(lastSale.total_cents)} ({lastSale.payment_method}).
+				Venta #{lastSale.id} guardada: {formatCents(lastSale.total_cents)} ({paymentLabels[
+					lastSale.payment_method
+				]}).
 			</p>
 		{/if}
 
 		{#if matches.length > 1}
-			<h2><span>Pick one</span><span class="muted">{matchNote}</span></h2>
+			<h2><span>Elegir uno</span><span class="muted">{matchNote}</span></h2>
 			<table>
 				<thead>
 					<tr>
-						<th>Title</th><th>Series #</th><th class="num">Stock</th><th class="num">Price</th>
+						<th>Título</th><th>Serie</th><th class="num">Stock</th><th class="num">Precio</th>
 					</tr>
 				</thead>
 				<tbody>
@@ -146,34 +144,40 @@
 		<div class="stage" aria-live="polite">
 			{#if last}
 				<div class="stage-meta">
-					<span class="label">Last scanned</span>
+					<span class="label">Último producto</span>
 					<span class="stage-code">{last.isbn ?? last.barcode ?? ''}</span>
 				</div>
 				<div class="stage-title">
 					<strong>{last.title}</strong>
 					<span class="muted">
-						<span class="kind {last.kind}">{last.kind}</span>
+						<span class="kind {last.kind}">{kindLabels[last.kind]}</span>
 						{[last.authors, seriesLabel(last), editionLabel(last)].filter(Boolean).join(' · ')}
 					</span>
 				</div>
 				<div class="stage-price">{formatCents(last.price_cents)}</div>
 			{:else}
-				<div class="stage-meta"><span class="label">Last scanned</span></div>
-				<div class="stage-title stage-empty">Scan an item to start a sale.</div>
+				<div class="stage-meta"><span class="label">Último producto</span></div>
+				<div class="stage-title stage-empty">Escanear un producto para empezar la venta.</div>
 			{/if}
 		</div>
 
 		<h2>
-			<span>Cart · {cart.length} {cart.length === 1 ? 'item' : 'items'}</span>
-			<span>{cart.reduce((n, l) => n + l.qty, 0)} units</span>
+			<span>Carrito · {count(cart.length, 'producto', 'productos')}</span>
+			<span>
+				{count(
+					cart.reduce((n, l) => n + l.qty, 0),
+					'unidad',
+					'unidades'
+				)}
+			</span>
 		</h2>
 		<table class="cart">
 			<thead>
 				<tr>
-					<th>Code</th><th>Item</th><th class="num">Stock</th><th class="num">Unit</th><th
+					<th>Código</th><th>Producto</th><th class="num">Stock</th><th class="num">Precio</th><th
 						class="num"
 					>
-						Qty
+						Cant.
 					</th><th class="num">Total</th><th></th>
 				</tr>
 			</thead>
@@ -184,7 +188,7 @@
 						<td>
 							<ProductName product={l.product} />
 							{#if l.qty > l.product.stock_qty}
-								<span class="warn">· only {l.product.stock_qty} in stock</span>
+								<span class="warn">· solo hay {l.product.stock_qty}</span>
 							{/if}
 						</td>
 						<td class="num" class:warn={l.qty > l.product.stock_qty}>{l.product.stock_qty}</td>
@@ -196,7 +200,7 @@
 								min="0"
 								value={l.qty}
 								onchange={(e) => (cart = setQty(cart, l.product.id, Number(e.currentTarget.value)))}
-								aria-label="Quantity of {l.product.title}"
+								aria-label="Cantidad de {l.product.title}"
 							/>
 						</td>
 						<td class="num">{formatCents(l.product.price_cents * l.qty)}</td>
@@ -205,19 +209,21 @@
 								class="secondary small"
 								onclick={() => (cart = setQty(cart, l.product.id, 0))}
 							>
-								Remove
+								Quitar
 							</button>
 						</td>
 					</tr>
 				{:else}
-					<tr><td colspan="7" class="empty">Empty. Scan or search to add items.</td></tr>
+					<tr>
+						<td colspan="7" class="empty">Vacío. Escanear o buscar para agregar productos.</td>
+					</tr>
 				{/each}
 			</tbody>
 		</table>
 		{#if short.length}
 			<p class="warn short">
-				Not enough stock for {short.map((l) => l.product.title).join(', ')}. Lower the quantity to
-				complete the sale.
+				No alcanza el stock de {short.map((l) => l.product.title).join(', ')}. Bajar la cantidad
+				para completar la venta.
 			</p>
 		{/if}
 	</section>
@@ -228,26 +234,26 @@
 				<span class="label">Subtotal</span><span class="sub">{formatCents(sub)}</span>
 			</div>
 			<div class="line">
-				<label class="label" for="discount">Discount</label>
-				<input id="discount" class="num" bind:value={discount} placeholder="0.00" />
+				<label class="label" for="discount">Descuento</label>
+				<input id="discount" class="num" bind:value={discount} placeholder="0" />
 			</div>
 		</div>
 		<fieldset class="block">
-			<legend class="label">Payment</legend>
+			<legend class="label">Medio de pago</legend>
 			<div class="methods">
-				{#each methods as m (m.value)}
-					<label class:on={payment === m.value}>
-						<input type="radio" name="payment" value={m.value} bind:group={payment} />
-						{m.label}
+				{#each methods as [value, label] (value)}
+					<label class:on={payment === value}>
+						<input type="radio" name="payment" {value} bind:group={payment} />
+						{label}
 					</label>
 				{/each}
 			</div>
 		</fieldset>
 		<div class="total">
-			<span class="label">Total to charge</span>
+			<span class="label">Total a cobrar</span>
 			<output class="big">{formatCents(Math.max(total, 0))}</output>
 			<button class="primary charge" disabled={!cart.length || short.length > 0} onclick={complete}>
-				Complete sale <kbd>F12</kbd>
+				Completar venta <kbd>F12</kbd>
 			</button>
 		</div>
 	</aside>

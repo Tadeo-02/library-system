@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Kind, ProductDetail, ProductFields, ProductOptions, Role } from './api.ts';
-	import { parseCents } from './money.ts';
+	import { kindLabels } from './labels.ts';
+	import { centsToInput, parseCents } from './money.ts';
 	import { editableContributors } from './product.ts';
 	import TagPicker from './TagPicker.svelte';
 
@@ -14,13 +15,13 @@
 	let { initial = null, options, submitLabel, onsubmit, onoptionschange }: Props = $props();
 
 	const roles: { value: Role; label: string }[] = [
-		{ value: 'author', label: 'Author' },
-		{ value: 'writer', label: 'Writer' },
-		{ value: 'artist', label: 'Artist' },
-		{ value: 'colorist', label: 'Colorist' },
-		{ value: 'cover', label: 'Cover' },
-		{ value: 'translator', label: 'Translator' },
-		{ value: 'other', label: 'Other' }
+		{ value: 'author', label: 'Autor' },
+		{ value: 'writer', label: 'Guionista' },
+		{ value: 'artist', label: 'Dibujante' },
+		{ value: 'colorist', label: 'Colorista' },
+		{ value: 'cover', label: 'Portada' },
+		{ value: 'translator', label: 'Traductor' },
+		{ value: 'other', label: 'Otro' }
 	];
 
 	// Form state starts from `initial`; the parent remounts the form ({#key}) for another product.
@@ -43,7 +44,7 @@
 	let pages = $state<number | null>(start?.pages ?? null);
 	let releaseDate = $state(start?.release_date ?? '');
 	let preorder = $state(start?.is_preorder ?? false);
-	let price = $state(start ? (start.price_cents / 100).toFixed(2) : '');
+	let price = $state(start ? centsToInput(start.price_cents) : '');
 	let stock = $state('0');
 	let error = $state('');
 
@@ -51,7 +52,7 @@
 		e.preventDefault();
 		const cents = parseCents(price);
 		if (cents === null) {
-			error = 'Price is not a valid amount';
+			error = 'El precio no es válido';
 			return;
 		}
 		error = '';
@@ -84,53 +85,53 @@
 <form onsubmit={submit} class="grid">
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	<label>
-		<span class="label">Kind</span>
+		<span class="label">Clase</span>
 		<select bind:value={kind}>
-			<option value="book">Book</option>
-			<option value="comic">Comic</option>
-			<option value="other">Other</option>
+			<option value="book">{kindLabels.book}</option>
+			<option value="comic">{kindLabels.comic}</option>
+			<option value="other">{kindLabels.other}</option>
 		</select>
 	</label>
-	<label><span class="label">Title</span> <input bind:value={title} required /></label>
-	<label><span class="label">Price</span> <input class="num" bind:value={price} required /></label>
+	<label><span class="label">Título</span> <input bind:value={title} required /></label>
+	<label><span class="label">Precio</span> <input class="num" bind:value={price} required /></label>
 	{#if !start}
 		<label>
-			<span class="label">Initial stock</span>
+			<span class="label">Stock inicial</span>
 			<input class="num" type="number" min="0" bind:value={stock} />
 		</label>
 	{/if}
 	<label><span class="label">ISBN</span> <input bind:value={isbn} /></label>
-	<label><span class="label">Barcode</span> <input bind:value={barcode} /></label>
+	<label><span class="label">Código barras</span> <input bind:value={barcode} /></label>
 	<label>
-		<span class="label">Publisher</span>
+		<span class="label">Editorial</span>
 		<input bind:value={publisher} list="publisher-names" autocomplete="off" />
 	</label>
 	<label>
-		<span class="label">Series</span>
+		<span class="label">Serie</span>
 		<input bind:value={series} list="series-names" autocomplete="off" />
 	</label>
 	<div class="field">
-		<span class="label">Number</span>
+		<span class="label">Número</span>
 		<div class="numbers">
-			<label><span class="label">Issue</span> <input bind:value={issue} /></label>
+			<label><span class="label">N.º</span> <input bind:value={issue} /></label>
 			<label><span class="label">Vol.</span> <input bind:value={volume} /></label>
 			<label>
-				<span class="label">Of</span> <input type="number" min="1" bind:value={total} />
+				<span class="label">De</span> <input type="number" min="1" bind:value={total} />
 			</label>
 		</div>
 	</div>
 
-	<h3 class="label">Authors</h3>
+	<h3 class="label">Autores</h3>
 	{#each people as person, i (person)}
 		<div class="person">
-			<input bind:value={person.name} placeholder="Name" aria-label="Author name" />
-			<select bind:value={person.role} aria-label="Role">
+			<input bind:value={person.name} placeholder="Nombre" aria-label="Nombre del autor" />
+			<select bind:value={person.role} aria-label="Rol">
 				{#each roles as r (r.value)}<option value={r.value}>{r.label}</option>{/each}
 			</select>
 			<button
 				type="button"
 				class="secondary small"
-				aria-label="Remove {person.name || 'author'}"
+				aria-label="Quitar {person.name || 'autor'}"
 				onclick={() => people.splice(i, 1)}
 			>
 				×
@@ -143,29 +144,29 @@
 			class="secondary small"
 			onclick={() => people.push({ name: '', role: 'author' })}
 		>
-			Add author
+			Agregar autor
 		</button>
 	</div>
 
-	<h3 class="label">Tags</h3>
+	<h3 class="label">Etiquetas</h3>
 	{#if options}
 		<TagPicker groups={options.tag_groups} bind:picked={tagIds} oncreate={onoptionschange} />
 	{/if}
 
-	<h3 class="label">Edition</h3>
-	<label><span class="label">Edition</span> <input bind:value={edition} /></label>
-	<label><span class="label">Variant</span> <input bind:value={variant} /></label>
-	<label><span class="label">Format</span> <input bind:value={format} /></label>
+	<h3 class="label">Edición</h3>
+	<label><span class="label">Edición</span> <input bind:value={edition} /></label>
+	<label><span class="label">Variante</span> <input bind:value={variant} /></label>
+	<label><span class="label">Formato</span> <input bind:value={format} /></label>
 	<label>
-		<span class="label">Pages</span>
+		<span class="label">Páginas</span>
 		<input class="num" type="number" min="1" bind:value={pages} />
 	</label>
 	<label>
-		<span class="label">Release date</span>
+		<span class="label">Fecha de salida</span>
 		<input type="date" bind:value={releaseDate} />
 	</label>
 	<label>
-		<span class="label">Preorder</span>
+		<span class="label">Preventa</span>
 		<input type="checkbox" bind:checked={preorder} />
 	</label>
 	<div class="actions"><button>{submitLabel}</button></div>

@@ -65,13 +65,13 @@ pub struct Sale {
 /// All or nothing: if any item is short on stock, nothing is saved.
 pub fn create(conn: &Connection, s: NewSale) -> Result<Sale> {
     if s.items.is_empty() {
-        return Err(Error::Invalid("the sale has no items".into()));
+        return Err(Error::Invalid("La venta no tiene productos".into()));
     }
     let tx = conn.unchecked_transaction()?;
     let mut lines = Vec::with_capacity(s.items.len());
     for it in &s.items {
         if it.qty <= 0 {
-            return Err(Error::Invalid("quantity must be at least 1".into()));
+            return Err(Error::Invalid("La cantidad tiene que ser 1 o más".into()));
         }
         let p = products::get(&tx, it.product_id)?;
         // Same product twice in the cart counts together.
@@ -83,7 +83,7 @@ pub fn create(conn: &Connection, s: NewSale) -> Result<Sale> {
             .sum();
         if wanted > p.stock_qty {
             return Err(Error::Invalid(format!(
-                "\"{}\": only {} in stock",
+                "\"{}\": solo hay {} en stock",
                 p.title, p.stock_qty
             )));
         }
@@ -92,7 +92,7 @@ pub fn create(conn: &Connection, s: NewSale) -> Result<Sale> {
     let subtotal: i64 = lines.iter().map(|(p, q)| p.price_cents * q).sum();
     if s.discount_cents < 0 || s.discount_cents > subtotal {
         return Err(Error::Invalid(
-            "discount must be between 0 and the subtotal".into(),
+            "El descuento tiene que estar entre 0 y el subtotal".into(),
         ));
     }
     tx.execute(
@@ -130,13 +130,13 @@ pub fn void(conn: &Connection, id: i64) -> Result<Sale> {
         .optional()?;
     match status.as_deref() {
         None => return Err(Error::NotFound),
-        Some("voided") => return Err(Error::Invalid("sale is already voided".into())),
+        Some("voided") => return Err(Error::Invalid("La venta ya está anulada".into())),
         _ => {}
     }
     tx.execute("UPDATE sales SET status = 'voided' WHERE id = ?1", [id])?;
     tx.execute(
         "INSERT INTO stock_movements (product_id, qty_delta, reason, sale_id, note)
-         SELECT product_id, qty, 'return', sale_id, 'sale voided' FROM sale_items WHERE sale_id = ?1",
+         SELECT product_id, qty, 'return', sale_id, 'venta anulada' FROM sale_items WHERE sale_id = ?1",
         [id],
     )?;
     tx.commit()?;

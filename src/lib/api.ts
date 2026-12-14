@@ -218,7 +218,7 @@ export const api = {
 
 /** True when a save was refused only because another product has the same code. */
 export function isSharedCodeError(error: unknown): boolean {
-	return String(error).endsWith('already uses this code');
+	return String(error).endsWith('ya usa este código');
 }
 
 /** Local date as YYYY-MM-DD. */
@@ -232,6 +232,6 @@ export function today(): string {
 export function localTime(utc: string, withDate = false): string {
 	const d = new Date(utc.replace(' ', 'T') + 'Z');
 	return withDate
-		? d.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })
-		: d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+		? d.toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23' })
+		: d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 }

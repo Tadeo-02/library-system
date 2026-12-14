@@ -72,7 +72,8 @@ pub fn new_price(old: i64, mode: Mode, value: i64, round_to: Option<i64>) -> Res
     let price = div_round(raw, step) * step;
     if price < 0 {
         return Err(Error::Invalid(format!(
-            "price would go below zero (from {old} cents)"
+            "Un precio de $ {} quedaría por debajo de cero",
+            old / 100
         )));
     }
     Ok(price)
@@ -81,10 +82,12 @@ pub fn new_price(old: i64, mode: Mode, value: i64, round_to: Option<i64>) -> Res
 /// What the change would do, without saving anything.
 pub fn preview(conn: &Connection, c: &BulkChange) -> Result<Vec<PreviewLine>> {
     if c.product_ids.is_empty() {
-        return Err(Error::Invalid("select at least one product".into()));
+        return Err(Error::Invalid("Elegir al menos un producto".into()));
     }
     if c.mode == Mode::Percent && c.value <= -10_000 {
-        return Err(Error::Invalid("can't lower a price by 100% or more".into()));
+        return Err(Error::Invalid(
+            "No se puede bajar un precio 100% o más".into(),
+        ));
     }
     c.product_ids
         .iter()
