@@ -93,14 +93,14 @@
 </script>
 
 <div class="layout">
-	<section>
+	<section class="list">
 		<h1>Catalog</h1>
-		<div class="row">
+		<div class="row filters">
 			<input
 				type="search"
 				bind:value={query}
 				placeholder="Search title, author, series, ISBN or barcode"
-				style="flex: 1"
+				aria-label="Search the catalog"
 			/>
 			<select bind:value={kind} aria-label="Kind">
 				<option value="">All kinds</option>
@@ -115,42 +115,44 @@
 		<table>
 			<thead>
 				<tr>
-					<th>Kind</th><th>Title</th><th>Series #</th><th>ISBN / barcode</th><th class="num">
-						Price
-					</th><th class="num">Stock</th>
+					<th>ISBN / barcode</th><th>Title</th><th>Series #</th><th class="num">Price</th><th
+						class="num"
+					>
+						Stock
+					</th>
 				</tr>
 			</thead>
 			<tbody>
 				{#each rows as p (p.id)}
 					<tr class="clickable" class:selected={selected?.id === p.id} onclick={() => select(p)}>
-						<td>{p.kind}</td>
-						<td>{p.title}</td>
+						<td class="code">{p.isbn ?? p.barcode ?? ''}</td>
+						<td><span class="kind {p.kind}">{p.kind}</span>{p.title}</td>
 						<td>{p.series ?? ''} {p.issue_number ?? ''}</td>
-						<td>{p.isbn ?? p.barcode ?? ''}</td>
 						<td class="num">{formatCents(p.price_cents)}</td>
-						<td class="num">{p.stock_qty}</td>
+						<td class="num" class:warn={p.stock_qty <= 0}>{p.stock_qty}</td>
 					</tr>
 				{:else}
-					<tr><td colspan="6" class="muted">No products.</td></tr>
+					<tr><td colspan="5" class="empty">No products match.</td></tr>
 				{/each}
 			</tbody>
 		</table>
 	</section>
 
-	<aside>
+	<aside class="panel">
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
-		{#if notice}<p class="ok">{notice}</p>{/if}
+		{#if notice}<p class="ok" role="status">{notice}</p>{/if}
 		{#if creating}
 			<h2>New product</h2>
 			<ProductForm withStock submitLabel="Add product" onsubmit={create} />
 		{:else if selected}
-			<h2>Edit: {selected.title}</h2>
+			<h2><span>Edit</span><span class="muted">#{selected.id}</span></h2>
+			<p class="panel-title">{selected.title}</p>
 			{#key selected.id}
 				<ProductForm initial={selected} submitLabel="Save" onsubmit={save} />
 			{/key}
 
-			<h2>Stock: {selected.stock_qty}</h2>
-			<form class="row" onsubmit={moveStock}>
+			<h2><span>Stock</span><span>{selected.stock_qty} in stock</span></h2>
+			<form class="move" onsubmit={moveStock}>
 				<select bind:value={reason} aria-label="Reason">
 					<option value="purchase">Purchase (in)</option>
 					<option value="return">Customer return (in)</option>
@@ -158,7 +160,7 @@
 					<option value="adjustment">Count fix (+/-)</option>
 				</select>
 				<input class="num" bind:value={qty} placeholder="Qty" aria-label="Quantity" />
-				<input bind:value={note} placeholder="Note" />
+				<input bind:value={note} placeholder="Note" aria-label="Note" />
 				<button>Apply</button>
 			</form>
 			<table>
@@ -173,11 +175,14 @@
 							<td class="num">{m.qty_delta > 0 ? '+' : ''}{m.qty_delta}</td>
 							<td>{m.note ?? ''}</td>
 						</tr>
+					{:else}
+						<tr><td colspan="4" class="empty">No stock movements yet.</td></tr>
 					{/each}
 				</tbody>
 			</table>
 		{:else}
-			<p class="muted">Pick a product to edit it or change its stock.</p>
+			<h2>Product</h2>
+			<p class="muted">Pick a product to edit it or change its stock, or add a new one.</p>
 		{/if}
 	</aside>
 </div>
@@ -185,11 +190,45 @@
 <style>
 	.layout {
 		display: grid;
-		grid-template-columns: 1fr 420px;
-		gap: 12px;
-		align-items: start;
+		grid-template-columns: minmax(0, 1fr) 420px;
+		height: 100%;
 	}
-	.row {
-		margin-bottom: 6px;
+	.list {
+		padding: 16px 20px;
+		overflow: auto;
+	}
+	.filters {
+		margin-bottom: 10px;
+	}
+	.filters input {
+		flex: 1;
+		min-width: 200px;
+	}
+	.panel {
+		border-left: 2px solid var(--ink);
+		padding: 16px 18px;
+		overflow: auto;
+	}
+	.panel h2:first-of-type {
+		margin-top: 0;
+	}
+	.panel-title {
+		font-size: 18px;
+		font-weight: 600;
+		margin: 6px 0 10px;
+	}
+	.move {
+		display: grid;
+		grid-template-columns: 1fr 5em;
+		gap: 6px;
+		margin-bottom: 8px;
+	}
+	.move input.num {
+		width: auto;
+	}
+	@media (max-width: 1180px) {
+		.layout {
+			grid-template-columns: minmax(0, 1fr) 360px;
+		}
 	}
 </style>
