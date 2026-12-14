@@ -5,13 +5,18 @@
 Tracked in Trailhead as "Library-Manager". Use the `trailhead` MCP tools; read `get_project_overview` first.
 
 - **To-dos** are the task list. Check them off when the work is merged and verified.
-- **Cards are a story map, not to-dos.** One column per activity or function (e.g. Catalog, Sale, Prices,
-  Sales). Each card is a user story:
-  - Title: `HU-xx · <short name>`
-  - Body: `Como <rol>, quiero <acción>, para <beneficio>.`, then acceptance criteria `AC-1: …`, `AC-2: …`
-  - A short status note and a side note.
-- Don't tick cards off like tasks. Don't add, move or restructure cards until Trailhead supports this format
-  (the owner is extending it).
+- **Cards are a story map, not to-dos.** One column per activity (e.g. Catálogo, Venta, Precios), made with
+  `add_column`. One card per user story, written in Spanish, in priority order:
+  - `storyId`: `HU-01`, shown before the title. `update_card` and `move_card` accept it as the card.
+  - `title`: short name of the story.
+  - `notes`: `Como <rol>, quiero <acción>, para <beneficio>.`
+  - `acceptanceCriteria`: a plain list. Trailhead numbers it AC-1, AC-2…
+  - `status`: short note, e.g. `Hecho`, `En PR #4`, `Pendiente`.
+  - `sideNote`: a caveat, link or open question.
+- Keep the map up to date. Don't tick stories off or move them to Done: they stay in their column, and `status`
+  changes.
+- If the `trailhead` tools lack these fields, the MCP server is older than Trailhead. Ask the owner to reconnect
+  it, and don't put story fields in the notes instead.
 - Client requests stay on their own card, in the client's original wording.
 - New bugs or ideas go to to-dos, never straight into a story column.
 
