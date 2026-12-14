@@ -1,0 +1,427 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-14T01:35:39+00:00",
+  "title": "Design System: Library System",
+  "extensions": {
+    "colorMeta": {
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#262626",
+          "#3d3d3d",
+          "#5e5e5e",
+          "#808080",
+          "#a3a3a3",
+          "#c4c4c4",
+          "#e6e6e6",
+          "#ffffff"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#141414",
+        "tonalRamp": [
+          "#141414",
+          "#2b2b2b",
+          "#3d3d3d",
+          "#555555",
+          "#808080",
+          "#b5b5b5",
+          "#d4d4d4",
+          "#f2f2f2"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted Ink",
+        "canonical": "#4d4d4d",
+        "tonalRamp": [
+          "#262626",
+          "#3d3d3d",
+          "#4d4d4d",
+          "#6b6b6b",
+          "#9a9a9a",
+          "#c4c4c4",
+          "#e6e6e6",
+          "#f2f2f2"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Row Rule",
+        "canonical": "#d4d4d4",
+        "tonalRamp": [
+          "#262626",
+          "#4d4d4d",
+          "#808080",
+          "#9a9a9a",
+          "#b5b5b5",
+          "#d4d4d4",
+          "#e6e6e6",
+          "#f2f2f2"
+        ]
+      },
+      "hover": {
+        "role": "neutral",
+        "displayName": "Hover Gray",
+        "canonical": "#f2f2f2",
+        "tonalRamp": [
+          "#262626",
+          "#4d4d4d",
+          "#808080",
+          "#a3a3a3",
+          "#c4c4c4",
+          "#e6e6e6",
+          "#f2f2f2",
+          "#fafafa"
+        ]
+      },
+      "yellow": {
+        "role": "primary",
+        "displayName": "Process Yellow",
+        "canonical": "#ffd400",
+        "tonalRamp": [
+          "#3d3200",
+          "#665300",
+          "#997d00",
+          "#ccaa00",
+          "#ffd400",
+          "#ffe14d",
+          "#fff4b8",
+          "#fffbe0"
+        ]
+      },
+      "yellow-tint": {
+        "role": "primary",
+        "displayName": "Yellow Tint",
+        "canonical": "#fff4b8",
+        "tonalRamp": [
+          "#3d3200",
+          "#665300",
+          "#997d00",
+          "#ccaa00",
+          "#ffd400",
+          "#ffe14d",
+          "#fff4b8",
+          "#fffbe0"
+        ]
+      },
+      "cyan": {
+        "role": "secondary",
+        "displayName": "Process Cyan",
+        "canonical": "#0072b0",
+        "tonalRamp": [
+          "#00263b",
+          "#003d5e",
+          "#005585",
+          "#0072b0",
+          "#0090d0",
+          "#4db3e0",
+          "#b3dcf0",
+          "#e6f4fa"
+        ]
+      },
+      "danger": {
+        "role": "status",
+        "displayName": "Danger Red",
+        "canonical": "#b3121b",
+        "tonalRamp": [
+          "#3b0609",
+          "#5e0a0e",
+          "#850d14",
+          "#b3121b",
+          "#d9414a",
+          "#eb8a8f",
+          "#f7c9cb",
+          "#fdecec"
+        ]
+      },
+      "danger-tint": {
+        "role": "status",
+        "displayName": "Danger Tint",
+        "canonical": "#fdecec",
+        "tonalRamp": [
+          "#3b0609",
+          "#5e0a0e",
+          "#850d14",
+          "#b3121b",
+          "#d9414a",
+          "#eb8a8f",
+          "#f7c9cb",
+          "#fdecec"
+        ]
+      },
+      "ok": {
+        "role": "status",
+        "displayName": "OK Green",
+        "canonical": "#1d6b2f",
+        "tonalRamp": [
+          "#0a2611",
+          "#11401c",
+          "#175625",
+          "#1d6b2f",
+          "#3c8f50",
+          "#7ab98a",
+          "#bfdec7",
+          "#e8f3eb"
+        ]
+      },
+      "ok-tint": {
+        "role": "status",
+        "displayName": "OK Tint",
+        "canonical": "#e8f3eb",
+        "tonalRamp": [
+          "#0a2611",
+          "#11401c",
+          "#175625",
+          "#1d6b2f",
+          "#3c8f50",
+          "#7ab98a",
+          "#bfdec7",
+          "#e8f3eb"
+        ]
+      },
+      "disabled": {
+        "role": "neutral",
+        "displayName": "Disabled Gray",
+        "canonical": "#e6e6e6",
+        "tonalRamp": [
+          "#262626",
+          "#3d3d3d",
+          "#5e5e5e",
+          "#808080",
+          "#9a9a9a",
+          "#c4c4c4",
+          "#e6e6e6",
+          "#f2f2f2"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "total": {
+        "displayName": "Total",
+        "purpose": "Yellow total-to-charge numerals on the ink slab; 56px at 1180px and below."
+      },
+      "stage-price": {
+        "displayName": "Stage Price",
+        "purpose": "Price of the last scanned item; 32px at 1180px and below."
+      },
+      "stage-title": {
+        "displayName": "Stage Title",
+        "purpose": "Caps title of the last scanned item, one line with ellipsis; 28px at 1180px and below."
+      },
+      "figure": {
+        "displayName": "Figure",
+        "purpose": "Summary figures on the Sales day strip."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Page h1 with a 2px ink rule under."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Section h2 with 2px ink rule; button face."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Muted caps field and figure labels."
+      },
+      "column-head": {
+        "displayName": "Column Head",
+        "purpose": "Muted caps table headers over a 1px ink rule."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "All data, inputs and prose; tabular numerals."
+      },
+      "scan-input": {
+        "displayName": "Scan Input",
+        "purpose": "The scan/search field on Sale."
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "ISBNs and barcodes in muted ink."
+      },
+      "key": {
+        "displayName": "Key",
+        "purpose": "kbd F-key chips in tabs and buttons."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "none",
+        "value": "none",
+        "purpose": "No transitions or animations anywhere; the app is still for speed on low-end PCs."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact",
+        "value": "1180px"
+      }
+    ],
+    "rules": [
+      {
+        "name": "rule-row",
+        "value": "1px solid #d4d4d4",
+        "purpose": "Between listing rows and rail blocks."
+      },
+      {
+        "name": "rule-head",
+        "value": "1px solid #141414",
+        "purpose": "Under table column heads; control frames."
+      },
+      {
+        "name": "rule-section",
+        "value": "2px solid #141414",
+        "purpose": "h1/h2 underlines, scan bar and summary frames, rail/panel dividers."
+      },
+      {
+        "name": "rule-featured",
+        "value": "6px solid #141414",
+        "purpose": "Top rule of the featured last-scanned listing only."
+      },
+      {
+        "name": "focus-ring",
+        "value": "3px solid #0072b0, offset 1px",
+        "purpose": "Every focusable element; nav tabs use yellow inset 4px."
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Default ink block button.",
+      "html": "<button class=\"ds-btn\">Save</button>",
+      "css": ".ds-btn{font:700 15px 'Archivo Narrow','Arial Narrow',sans-serif;text-transform:uppercase;letter-spacing:.02em;background:#141414;color:#fff;border:1px solid #141414;border-radius:0;padding:5px 14px;min-height:32px;cursor:pointer}.ds-btn:hover{background:#333}.ds-btn:focus-visible{outline:3px solid #0072b0;outline-offset:1px}.ds-btn:active{background:#000}"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "White framed button for non-committing actions and row actions.",
+      "html": "<button class=\"ds-btn-secondary\">Remove</button>",
+      "css": ".ds-btn-secondary{font:700 13px 'Archivo Narrow','Arial Narrow',sans-serif;text-transform:uppercase;letter-spacing:.02em;background:#fff;color:#141414;border:1px solid #141414;border-radius:0;padding:2px 8px;min-height:26px;cursor:pointer}.ds-btn-secondary:hover{background:#f2f2f2}.ds-btn-secondary:focus-visible{outline:3px solid #0072b0;outline-offset:1px}.ds-btn-secondary:active{background:#e6e6e6}"
+    },
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Yellow block; only the one charge/apply action per screen.",
+      "html": "<button class=\"ds-btn-primary\">Apply to 12 products</button>",
+      "css": ".ds-btn-primary{font:700 18px 'Archivo Narrow','Arial Narrow',sans-serif;text-transform:uppercase;letter-spacing:.02em;background:#ffd400;color:#141414;border:1px solid #141414;border-radius:0;padding:10px;width:100%;cursor:pointer}.ds-btn-primary:hover{background:#ffe14d}.ds-btn-primary:focus-visible{outline:3px solid #0072b0;outline-offset:1px}.ds-btn-primary:active{background:#ffd400}.ds-btn-primary:disabled{background:#e6e6e6;border-color:#9a9a9a;color:#5e5e5e;cursor:not-allowed}"
+    },
+    {
+      "name": "Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Ink-framed white field; numeric inputs right-aligned.",
+      "html": "<label class=\"ds-field\"><span class=\"ds-label\">Price</span><input class=\"ds-input\" value=\"9,800.00\"></label>",
+      "css": ".ds-field{display:grid;grid-template-columns:8em 1fr;align-items:center}.ds-label{font:700 13px 'Archivo Narrow','Arial Narrow',sans-serif;text-transform:uppercase;letter-spacing:.02em;color:#4d4d4d}.ds-input{font:14px/1.4 system-ui,'Segoe UI',sans-serif;font-variant-numeric:tabular-nums;text-align:right;border:1px solid #141414;border-radius:0;background:#fff;color:#141414;padding:5px 8px;min-height:32px}.ds-input:hover{background:#fff}.ds-input:focus-visible{outline:3px solid #0072b0;outline-offset:1px}"
+    },
+    {
+      "name": "Navigation Bar",
+      "kind": "nav",
+      "refersTo": "nav-bar",
+      "description": "Ink top bar with F-key tabs; active tab solid yellow.",
+      "html": "<nav class=\"ds-nav\"><strong>Library System</strong><a href=\"#\" aria-current=\"page\">Sale <kbd>F1</kbd></a><a href=\"#\">Catalog <kbd>F2</kbd></a><a href=\"#\">Bulk prices <kbd>F3</kbd></a><a href=\"#\">Sales <kbd>F4</kbd></a></nav>",
+      "css": ".ds-nav{display:flex;align-items:stretch;height:44px;background:#141414;color:#fff;font-family:'Archivo Narrow','Arial Narrow',sans-serif;font-weight:700;text-transform:uppercase;letter-spacing:.02em}.ds-nav strong{font-size:18px;display:flex;align-items:center;padding:0 20px}.ds-nav a{font-size:16px;display:flex;align-items:center;padding:0 18px;color:#fff;text-decoration:none;border-left:1px solid #3d3d3d}.ds-nav a:hover{background:#2b2b2b}.ds-nav a:active{background:#3d3d3d}.ds-nav a[aria-current=page]{background:#ffd400;color:#141414}.ds-nav a:focus-visible{outline:3px solid #ffd400;outline-offset:-4px}.ds-nav kbd{font:600 11px system-ui;border:1px solid currentColor;padding:0 4px;margin-left:4px;text-transform:none;letter-spacing:0}"
+    },
+    {
+      "name": "Scan Bar",
+      "kind": "custom",
+      "refersTo": "input",
+      "description": "Signature: one 2px frame holding the Scan label block, the 18px field and Add.",
+      "html": "<div class=\"ds-scan\"><span class=\"ds-scan-label\">Scan</span><input placeholder=\"Barcode / ISBN, or type a title, then Enter\"><button>Add</button></div>",
+      "css": ".ds-scan{display:flex;border:2px solid #141414}.ds-scan-label{background:#141414;color:#fff;font:700 15px 'Archivo Narrow','Arial Narrow',sans-serif;text-transform:uppercase;letter-spacing:.02em;display:flex;align-items:center;padding:0 14px}.ds-scan input{flex:1;min-width:0;border:0;border-radius:0;font:18px system-ui,sans-serif;padding:9px 12px}.ds-scan input:focus-visible{outline:0;background:#fffbe0}.ds-scan button{font:700 15px 'Archivo Narrow','Arial Narrow',sans-serif;text-transform:uppercase;background:#fff;color:#141414;border:0;border-left:2px solid #141414;border-radius:0;padding:5px 14px;cursor:pointer}.ds-scan button:hover{background:#f2f2f2}.ds-scan button:focus-visible{outline:3px solid #0072b0;outline-offset:1px}.ds-scan button:active{background:#e6e6e6}"
+    },
+    {
+      "name": "Listing Table",
+      "kind": "custom",
+      "refersTo": "row-selected",
+      "description": "Ruled rows, locked columns, mono codes, plain caps kind tags, selected row in yellow tint.",
+      "html": "<table class=\"ds-table\"><thead><tr><th>Code</th><th>Item</th><th class=\"num\">Unit</th></tr></thead><tbody><tr><td class=\"code\">9789870000000</td><td><span class=\"ds-kind\">Book</span>Sample title</td><td class=\"num\">$21,500.00</td></tr><tr class=\"sel\"><td class=\"code\">9789500000000</td><td><span class=\"ds-kind comic\">Comic</span>Sample comic</td><td class=\"num\"><s>$30,000.00</s> $32,900.00</td></tr></tbody></table>",
+      "css": ".ds-table{border-collapse:collapse;width:100%;font:14px/1.4 system-ui,sans-serif;font-variant-numeric:tabular-nums;color:#141414}.ds-table th{font:700 12px 'Archivo Narrow','Arial Narrow',sans-serif;text-transform:uppercase;letter-spacing:.02em;color:#4d4d4d;text-align:left;padding:4px 8px;border-bottom:1px solid #141414}.ds-table td{padding:6px 8px;border-bottom:1px solid #d4d4d4}.ds-table .num{text-align:right;white-space:nowrap}.ds-table .code{font:13px ui-monospace,'DejaVu Sans Mono',monospace;color:#4d4d4d}.ds-table tbody tr:hover td{background:#f2f2f2}.ds-table tr.sel td{background:#fff4b8}.ds-table s{color:#4d4d4d;margin-right:6px}.ds-kind{display:inline-block;min-width:44px;margin-right:6px;font:700 12px/16px 'Archivo Narrow','Arial Narrow',sans-serif;text-transform:uppercase;letter-spacing:.02em}.ds-kind.comic{color:#0072b0}"
+    },
+    {
+      "name": "Payment Segmented Control",
+      "kind": "chip",
+      "refersTo": "segment-on",
+      "description": "2x2 framed grid; selected segment ink with yellow text.",
+      "html": "<div class=\"ds-seg\"><button class=\"on\">Cash</button><button>Card</button><button>Transfer</button><button>Other</button></div>",
+      "css": ".ds-seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid #141414}.ds-seg button{font:700 15px 'Archivo Narrow','Arial Narrow',sans-serif;text-transform:uppercase;background:#fff;color:#141414;border:0;border-radius:0;padding:8px 0;cursor:pointer;border-left:1px solid #141414;border-top:1px solid #141414}.ds-seg button:nth-child(odd){border-left:0}.ds-seg button:nth-child(-n+2){border-top:0}.ds-seg button:hover{background:#f2f2f2}.ds-seg button:active{background:#e6e6e6}.ds-seg button.on{background:#141414;color:#ffd400}.ds-seg button:focus-visible{outline:3px solid #0072b0;outline-offset:-3px}"
+    },
+    {
+      "name": "Total Slab",
+      "kind": "custom",
+      "refersTo": "total-slab",
+      "description": "Signature: ink slab with 64px yellow total and the full-width yellow F12 charge block.",
+      "html": "<div class=\"ds-total\"><span class=\"ds-total-label\">Total to charge</span><div class=\"ds-big\">$83,800.00</div><button class=\"ds-charge\">Complete sale <kbd>F12</kbd></button></div>",
+      "css": ".ds-total{background:#141414;color:#fff;padding:16px 18px 18px;display:flex;flex-direction:column;width:360px}.ds-total-label{font:700 13px 'Archivo Narrow','Arial Narrow',sans-serif;text-transform:uppercase;letter-spacing:.02em;color:#ffd400}.ds-big{font:700 64px/1 'Archivo Narrow','Arial Narrow',sans-serif;font-variant-numeric:tabular-nums;color:#ffd400;text-align:right;margin:6px 0 14px}.ds-charge{display:flex;justify-content:space-between;align-items:center;font:700 22px 'Archivo Narrow','Arial Narrow',sans-serif;text-transform:uppercase;letter-spacing:.02em;background:#ffd400;color:#141414;border:1px solid #ffd400;border-radius:0;padding:12px 16px;cursor:pointer}.ds-charge:hover{background:#ffe14d}.ds-charge:active{background:#ffd400}.ds-charge:focus-visible{outline:3px solid #0072b0;outline-offset:1px}.ds-charge:disabled{background:#2e2e2e;border-color:#555;color:#9a9a9a;cursor:not-allowed}.ds-charge kbd{font:600 13px system-ui;border:2px solid currentColor;padding:1px 6px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Distributor Order Catalog",
+    "overview": "The app reads like a comics and book distributor's order catalog put to work at the counter: dense ruled listings with locked columns, a condensed all-caps voice for everything that names or commands, and solid process-color blocks for the one place your eye should be. White paper, near-black ink, process yellow for \"here and now\", process cyan for information. Nothing is rounded, shaded or animated, because the catalog is printed and because the shop PC is old.\n\nThe clerk's view is built around two things readable from a step away: the last scanned item, set as a featured listing under a heavy 6px black rule with its price large, and the total to charge, set in yellow numerals on a black slab pinned to the bottom of the payment rail. Everything else is listing: ruled rows, right-aligned tabular money, mono codes.\n\nIt refuses the generic SaaS POS (sidebar navigation, soft cards, one blue accent, rounded pills) and refuses theme-park \"comic book\" styling (halftones, speech bubbles, display fonts with personality). The world is the trade catalog, not the comics in it. Copy is English for now; the Spanish (Argentina) and ARS migration is pending, so allow for longer Spanish labels and peso totals in every fixed column and in the rail.",
+    "keyCharacteristics": [
+      "Black top bar with F-key section tabs; the active section is a solid yellow block.",
+      "Condensed caps (Archivo Narrow 700) for headers, tabs, labels, buttons and big figures; system sans for data.",
+      "Tabular numerals everywhere; money right-aligned.",
+      "Rules do the structuring: 1px gray row rules, 1px ink under column heads, 2px ink frames and section rules, one 6px ink rule over the featured listing.",
+      "Flat, square, still: zero radius, zero shadows, zero transitions.",
+      "Every framed white box is a control; nothing decorative is ever boxed that way."
+    ],
+    "rules": [
+      {
+        "name": "The Yellow Is Spent Rule",
+        "body": "Yellow marks only the active section, the current selection, the single charge/apply action and the total numerals. If a new surface wants yellow for anything else, it is wrong; one screen never carries two yellow actions.",
+        "section": "colors"
+      },
+      {
+        "name": "The Cyan Informs Rule",
+        "body": "Cyan never asks for a click. It tags, flags and rings focus; actions are ink or yellow.",
+        "section": "colors"
+      },
+      {
+        "name": "The Two Voices Rule",
+        "body": "Caps narrow names and commands; system sans carries data. Never set product data (titles in lists, authors, notes) in the display face, except the one stage title.",
+        "section": "typography"
+      },
+      {
+        "name": "The Printed Page Rule",
+        "body": "If it would not survive being printed in two inks plus two spot colors, it does not ship: no shadows, gradients, transparency effects or motion.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Framed Box Means Control Rule",
+        "body": "A white box with an ink frame is always something you can type in or press. Kind tags and labels are plain colored caps, never boxed; status marks use a tinted fill so they never read as a control.",
+        "section": "shapes"
+      }
+    ],
+    "dos": [
+      "Do keep `border-radius: 0` and no `box-shadow` on everything, including new controls.",
+      "Do keep the app still: no `transition`, `animation` or animated scroll.",
+      "Do load only the two Archivo Narrow 700 subsets; every other face is a system font.",
+      "Do set money with tabular numerals, right-aligned in `.num` cells, from integer cents.",
+      "Do give every main action an F-key and show it as a `kbd` chip (F1–F4 tabs, F12 Complete sale).",
+      "Do frame every control in 1px ink so it reads as usable, and mark focus with the 3px cyan outline.",
+      "Do spend yellow (#ffd400) only on the active tab, selection, the single charge/apply action and total numerals.",
+      "Do structure with rules (1px #d4d4d4 rows, 2px ink sections) rather than cards or background panels."
+    ],
+    "donts": [
+      "Don't box kind tags or labels in a white frame; a framed white box always means a control.",
+      "Don't add a second yellow button to a screen, or use yellow for decoration or warnings.",
+      "Don't use cyan for actions.",
+      "Don't add a sidebar, soft cards, rounded pills or a single blue accent (the generic SaaS POS).",
+      "Don't add comic-book theming: halftones, speech bubbles, novelty display faces, illustrations.",
+      "Don't add images or extra webfonts; they cost load time on the shop PC.",
+      "Don't set product data in the condensed caps face outside the stage title."
+    ]
+  }
+}
