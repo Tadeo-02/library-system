@@ -164,7 +164,7 @@ The app reads like a comics and book distributor's order catalog put to work at 
 
 The clerk's view is built around two things readable from a step away: the last scanned item, set as a featured listing under a heavy 6px black rule with its price large, and the total to charge, set in yellow numerals on a black slab pinned to the bottom of the payment rail. Everything else is listing: ruled rows, right-aligned tabular money, mono codes.
 
-It refuses the generic SaaS POS (sidebar navigation, soft cards, one blue accent, rounded pills) and refuses theme-park "comic book" styling (halftones, speech bubbles, display fonts with personality). The world is the trade catalog, not the comics in it. Copy is English for now; the Spanish (Argentina) and ARS migration is pending, so allow for longer Spanish labels and peso totals in every fixed column and in the rail.
+It refuses the generic SaaS POS (sidebar navigation, soft cards, one blue accent, rounded pills) and refuses theme-park "comic book" styling (halftones, speech bubbles, display fonts with personality). The world is the trade catalog, not the comics in it. Copy is Spanish (Argentina) and money is pesos, so allow for long labels and totals in every fixed column and in the rail.
 
 **Key Characteristics:**
 

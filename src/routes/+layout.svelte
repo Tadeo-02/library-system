@@ -8,18 +8,18 @@
 
 	let { children }: LayoutProps = $props();
 
-	const today = new Date().toLocaleDateString(undefined, {
+	const today = new Date().toLocaleDateString('es-AR', {
 		weekday: 'short',
 		day: 'numeric',
 		month: 'short'
 	});
 
 	const tabs = [
-		{ path: '/', label: 'Sale', key: 'F1' },
-		{ path: '/catalog', label: 'Catalog', key: 'F2' },
-		{ path: '/prices', label: 'Bulk prices', key: 'F3' },
-		{ path: '/sales', label: 'Sales', key: 'F4' },
-		{ path: '/backups', label: 'Backups', key: 'F5' }
+		{ path: '/', label: 'Vender', key: 'F1' },
+		{ path: '/catalog', label: 'Catálogo', key: 'F2' },
+		{ path: '/prices', label: 'Precios', key: 'F3' },
+		{ path: '/sales', label: 'Ventas', key: 'F4' },
+		{ path: '/backups', label: 'Copias', key: 'F5' }
 	] as const;
 
 	function onkeydown(e: KeyboardEvent) {

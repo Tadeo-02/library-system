@@ -18,6 +18,7 @@ use crate::error::{Error, Result};
 const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0001_init.sql"),
     include_str!("../../migrations/0002_comic_catalog.sql"),
+    include_str!("../../migrations/0003_spanish_names.sql"),
 ];
 
 /// Open (or create) the database file and bring its schema up to date.
@@ -100,6 +101,44 @@ mod tests {
         assert_eq!(schema_version(&conn).unwrap(), MIGRATIONS.len() as i64);
         drop(conn);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn spanish_names_migration_renames_groups_and_old_notes() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn, 2).unwrap();
+        conn.execute_batch(
+            "INSERT INTO products (id, kind, title) VALUES (1, 'comic', 'Saga');
+             INSERT INTO stock_movements (product_id, qty_delta, reason, note)
+                  VALUES (1, 1, 'return', 'sale voided'), (1, 1, 'return', 'mine');",
+        )
+        .unwrap();
+        prepare(&conn).unwrap();
+        let names: Vec<_> = tags::list(&conn)
+            .unwrap()
+            .into_iter()
+            .map(|g| g.name)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "Tipo",
+                "Origen",
+                "Marca",
+                "Línea",
+                "Personaje",
+                "Género",
+                "Edad"
+            ]
+        );
+        let p = products::get(&conn, 1).unwrap();
+        assert_eq!(p.stock_qty, 2); // renaming a note moves no stock
+        let notes: Vec<_> = stock::movements(&conn, 1, 10)
+            .unwrap()
+            .into_iter()
+            .filter_map(|m| m.note)
+            .collect();
+        assert!(notes.contains(&"venta anulada".into()) && notes.contains(&"mine".into()));
     }
 
     #[test]

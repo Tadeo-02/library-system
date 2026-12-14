@@ -45,14 +45,16 @@ pub fn adjust(
     note: Option<String>,
 ) -> Result<Product> {
     if delta == 0 {
-        return Err(Error::Invalid("quantity can't be zero".into()));
+        return Err(Error::Invalid("La cantidad no puede ser cero".into()));
     }
     match reason {
         Reason::Purchase | Reason::Return if delta < 0 => {
-            return Err(Error::Invalid("purchases and returns add stock".into()));
+            return Err(Error::Invalid(
+                "Las compras y devoluciones suman stock".into(),
+            ));
         }
         Reason::Loss if delta > 0 => {
-            return Err(Error::Invalid("a loss removes stock".into()));
+            return Err(Error::Invalid("Una pérdida resta stock".into()));
         }
         _ => {}
     }
@@ -60,7 +62,7 @@ pub fn adjust(
     let current = products::get(&tx, product_id)?.stock_qty;
     if current + delta < 0 {
         return Err(Error::Invalid(format!(
-            "only {current} in stock, can't remove {}",
+            "Solo hay {current} en stock, no se pueden sacar {}",
             -delta
         )));
     }

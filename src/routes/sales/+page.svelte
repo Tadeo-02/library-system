@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { api, localTime, today, type Sale } from '#lib/api.ts';
+	import { paymentLabels } from '#lib/labels.ts';
 	import { formatCents } from '#lib/money.ts';
 
 	let day = $state(today());
@@ -36,19 +37,19 @@
 </script>
 
 <div class="page">
-	<h1>Sales</h1>
+	<h1>Ventas</h1>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	<div class="summary">
 		<label class="day">
-			<span class="label">Day</span>
+			<span class="label">Día</span>
 			<input type="date" bind:value={day} />
 		</label>
 		<div class="fig">
-			<span class="label">Sales</span>
+			<span class="label">Ventas</span>
 			<strong>{completed.length}</strong>
 		</div>
 		<div class="fig total">
-			<span class="label">Day total</span>
+			<span class="label">Total del día</span>
 			<strong>{formatCents(dayTotal)}</strong>
 		</div>
 	</div>
@@ -56,7 +57,7 @@
 	<table>
 		<thead>
 			<tr>
-				<th class="num">#</th><th>Time</th><th>Items</th><th>Payment</th><th class="num">
+				<th class="num">#</th><th>Hora</th><th>Productos</th><th>Pago</th><th class="num">
 					Total
 				</th><th></th>
 			</tr>
@@ -67,21 +68,21 @@
 					<td class="num code id">{s.id}</td>
 					<td>{localTime(s.created_at)}</td>
 					<td>{s.items.map((i) => `${i.qty} × ${i.title}`).join(', ')}</td>
-					<td class="method">{s.payment_method}</td>
+					<td>{paymentLabels[s.payment_method]}</td>
 					<td class="num">{formatCents(s.total_cents)}</td>
 					<td class="num actions">
 						{#if s.status === 'voided'}
-							<span class="stamp">Voided</span>
+							<span class="stamp">Anulada</span>
 						{:else if confirming === s.id}
-							<button class="danger small" onclick={() => voidSale(s.id)}>Yes, void</button>
+							<button class="danger small" onclick={() => voidSale(s.id)}>Sí, anular</button>
 							<button class="secondary small" onclick={() => (confirming = null)}>No</button>
 						{:else}
-							<button class="secondary small" onclick={() => (confirming = s.id)}>Void</button>
+							<button class="secondary small" onclick={() => (confirming = s.id)}>Anular</button>
 						{/if}
 					</td>
 				</tr>
 			{:else}
-				<tr><td colspan="6" class="empty">No sales this day.</td></tr>
+				<tr><td colspan="6" class="empty">No hay ventas este día.</td></tr>
 			{/each}
 		</tbody>
 	</table>
@@ -127,9 +128,6 @@
 	.actions,
 	.id {
 		width: 1%;
-	}
-	.method {
-		text-transform: capitalize;
 	}
 	.actions button + button {
 		margin-left: 4px;

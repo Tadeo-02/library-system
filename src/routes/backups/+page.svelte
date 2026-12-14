@@ -41,7 +41,7 @@
 	const backUp = () =>
 		run(async () => {
 			const made = await api.createBackup();
-			notice = 'Backup made.';
+			notice = 'Copia hecha.';
 			warning = made.extra_error ?? '';
 		});
 
@@ -49,33 +49,34 @@
 		run(async () => {
 			confirming = null;
 			const safety = await api.restoreBackup(b);
-			notice = `Data from ${localTime(b.created_at, true)} is back. What you had before is saved as ${safety.name}.`;
+			notice = `Volvieron los datos del ${localTime(b.created_at, true)}. Los datos anteriores quedaron guardados en ${safety.name}.`;
 			warning = safety.extra_error ?? '';
 		});
 
 	const pickFolder = () =>
 		run(async () => {
-			if (await api.pickBackupFolder()) notice = 'New backups will also be copied to that folder.';
+			if (await api.pickBackupFolder())
+				notice = 'Las copias nuevas también van a ir a esa carpeta.';
 		});
 </script>
 
 <div class="page">
-	<h1>Backups</h1>
+	<h1>Copias de seguridad</h1>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if status?.daily_error}
-		<p class="error" role="alert">Today's automatic backup had a problem: {status.daily_error}</p>
+		<p class="error" role="alert">Copia automática de hoy: {status.daily_error}</p>
 	{/if}
 	{#if notice}<p class="ok" role="status">{notice}</p>{/if}
-	{#if warning}<p class="error" role="alert">The backup was {warning}</p>{/if}
+	{#if warning}<p class="error" role="alert">{warning}</p>{/if}
 
 	{#if status}
 		<div class="summary">
 			<div class="fig">
-				<span class="label">Last backup</span>
-				<strong>{newest ? localTime(newest.created_at, true) : 'None yet'}</strong>
+				<span class="label">Última copia</span>
+				<strong>{newest ? localTime(newest.created_at, true) : 'Ninguna'}</strong>
 			</div>
 			<label class="fig">
-				<span class="label">Keep the newest</span>
+				<span class="label">Guardar las últimas</span>
 				<select
 					value={status.settings.keep}
 					disabled={busy}
@@ -88,49 +89,49 @@
 				</select>
 			</label>
 			<div class="fig now">
-				<button disabled={busy} onclick={backUp}>Back up now</button>
+				<button disabled={busy} onclick={backUp}>Hacer copia ahora</button>
 			</div>
 		</div>
 		<p class="muted">
-			The app makes a backup by itself on the first start of each day, in
+			La app hace una copia sola la primera vez que se abre cada día, en
 			<span class="path">{status.dir}</span>
 		</p>
 
-		<h2>Second folder</h2>
+		<h2>Segunda carpeta</h2>
 		<div class="row">
 			{#if status.settings.extra_dir}
-				<span>Each new backup is also copied to</span>
+				<span>Cada copia nueva también va a</span>
 				<span class="path">{status.settings.extra_dir}</span>
-				<button class="secondary small" disabled={busy} onclick={pickFolder}>Change</button>
+				<button class="secondary small" disabled={busy} onclick={pickFolder}>Cambiar</button>
 				<button
 					class="secondary small"
 					disabled={busy}
 					onclick={() => run(() => api.clearBackupFolder())}
 				>
-					Stop copying
+					Dejar de copiar
 				</button>
 			{:else}
-				<span class="muted">Pick a USB drive to keep copies if this PC breaks.</span>
-				<button class="secondary small" disabled={busy} onclick={pickFolder}>Pick folder</button>
+				<span class="muted">Elegir un pendrive para tener copias si se rompe esta PC.</span>
+				<button class="secondary small" disabled={busy} onclick={pickFolder}>Elegir carpeta</button>
 			{/if}
 		</div>
 
-		<h2><span>Saved backups</span><span>{status.items.length}</span></h2>
+		<h2><span>Copias guardadas</span><span>{status.items.length}</span></h2>
 		<table>
 			<thead>
-				<tr><th>Date</th><th class="num">Size</th><th>File</th><th></th></tr>
+				<tr><th>Fecha</th><th class="num">Tamaño</th><th>Archivo</th><th></th></tr>
 			</thead>
 			<tbody>
 				{#each status.items as b (b.name)}
 					<tr>
 						<td>{localTime(b.created_at, true)}</td>
 						<td class="num">{formatSize(b.size)}</td>
-						<td class="code">{b.name}{b.in_extra ? ' (second folder only)' : ''}</td>
+						<td class="code">{b.name}{b.in_extra ? ' (solo en la segunda carpeta)' : ''}</td>
 						<td class="num actions">
 							{#if confirming === b.name}
-								<span class="warn">Replace all current data?</span>
+								<span class="warn">¿Reemplazar todos los datos actuales?</span>
 								<button class="danger small" disabled={busy} onclick={() => restore(b)}>
-									Yes, restore
+									Sí, restaurar
 								</button>
 								<button class="secondary small" onclick={() => (confirming = null)}>No</button>
 							{:else}
@@ -139,13 +140,13 @@
 									disabled={busy}
 									onclick={() => (confirming = b.name)}
 								>
-									Restore
+									Restaurar
 								</button>
 							{/if}
 						</td>
 					</tr>
 				{:else}
-					<tr><td colspan="4" class="empty">No backups yet.</td></tr>
+					<tr><td colspan="4" class="empty">Todavía no hay copias.</td></tr>
 				{/each}
 			</tbody>
 		</table>

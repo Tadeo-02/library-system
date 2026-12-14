@@ -2,13 +2,13 @@ use serde::{Serialize, Serializer};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("database error: {0}")]
+    #[error("Error de la base de datos: {0}")]
     Db(#[from] rusqlite::Error),
-    #[error("file error: {0}")]
+    #[error("Error de archivo: {0}")]
     Io(#[from] std::io::Error),
     #[error("{0}")]
     Invalid(String),
-    #[error("not found")]
+    #[error("No se encontró")]
     NotFound,
 }
 

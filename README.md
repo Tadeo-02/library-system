@@ -8,8 +8,10 @@ catalog, stock, prices and sales. Built to run well on low-end PCs.
 
 ## Keys
 
-`F1` Sale · `F2` Catalog · `F3` Bulk prices · `F4` Sales · `F5` Backups · `F12` Complete sale. A barcode scanner works as
-keyboard input in the Sale screen: scan, and the item goes in the cart.
+The app is in Spanish (Argentina), with prices in pesos.
+
+`F1` Vender (sale) · `F2` Catálogo · `F3` Precios (bulk prices) · `F4` Ventas (sales list) · `F5` Copias (backups) · `F12` Completar venta. A barcode scanner works as
+keyboard input in the Vender screen: scan, and the item goes in the cart.
 
 ## Stack
 
@@ -81,7 +83,7 @@ The installed app uses the same database as `npm run app`. The Windows part has 
 
 ## Backups
 
-The app makes a backup on the first start of each day, in `backups/` in the data folder. The Backups screen (`F5`)
+The app makes a backup on the first start of each day, in `backups/` in the data folder. The Copias screen (`F5`)
 makes one at any time, restores one, and can copy each new backup to a second folder such as a USB drive.
 
 - The newest 14 are kept in each folder. The screen can change that number; `npm run update` follows it too.
@@ -114,7 +116,8 @@ makes one at any time, restores one, and can copy each new backup to a second fo
 
 ## Data rules
 
-- Money is integer cents, never floats.
+- Money is integer cents, never floats. `src/lib/money.ts` shows it as pesos and reads `9.000,50`.
+- Text on screen is Spanish; codes in the database stay in English (`src/lib/labels.ts` has their names).
 - Stock only changes through `stock_movements` rows; a trigger keeps `products.stock_qty` in sync.
 - Price changes are kept in `price_changes`; bulk edits share a `price_change_batches` row.
 - ISBNs and barcodes can be shared (variant covers, reprints). Saving a shared code needs a second click, and a
