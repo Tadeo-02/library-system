@@ -146,6 +146,41 @@ export interface Sale {
 	items: SaleItem[];
 }
 
+/** One bulk price change. */
+export interface PriceBatch {
+	id: number;
+	created_at: string;
+	mode: PriceMode;
+	value: number;
+	note: string | null;
+	/** The change this one undid. `mode` and `value` mean nothing then. */
+	undoes: number | null;
+	products: number;
+	/** How many of them are back at the price they had before it. */
+	back: number;
+}
+
+export interface PriceUndoLine {
+	product_id: number;
+	title: string;
+	current_price_cents: number;
+	old_price_cents: number;
+	/** The price was changed again after the change being undone. */
+	changed_after: boolean;
+}
+
+/** A stock movement typed by hand. */
+export interface ManualMovement {
+	id: number;
+	title: string;
+	qty_delta: number;
+	reason: string;
+	note: string | null;
+	created_at: string;
+	undoes: number | null;
+	undone: boolean;
+}
+
 export interface AppInfo {
 	version: string;
 	schema_version: number;
@@ -163,11 +198,12 @@ export interface Backup {
 
 export interface BackupStatus {
 	dir: string;
-	settings: { extra_dir: string | null; keep: number };
+	/** `extra_at`: when the second folder got its newest backup (UTC). */
+	settings: { extra_dir: string | null; extra_at: string | null; keep: number };
 	/** Newest first. */
 	items: Backup[];
-	/** What went wrong with today's automatic backup. */
-	daily_error: string | null;
+	/** What went wrong with the last automatic backup. */
+	auto_error: string | null;
 }
 
 export interface BackupMade {
@@ -205,6 +241,14 @@ export const api = {
 	}) => invoke<Sale>('create_sale', { sale }),
 	voidSale: (id: number) => invoke<Sale>('void_sale', { id }),
 	salesForDay: (day: string) => invoke<Sale[]>('sales_for_day', { day }),
+	recentSales: () => invoke<Sale[]>('recent_sales'),
+	priceHistory: () => invoke<PriceBatch[]>('price_history'),
+	previewPriceUndo: (id: number) => invoke<PriceUndoLine[]>('preview_price_undo', { id }),
+	/** Prices that changed again later stay, unless `overwrite`. */
+	undoPriceChange: (id: number, overwrite: boolean) =>
+		invoke<{ batch_id: number; changed: number }>('undo_price_change', { id, overwrite }),
+	stockHistory: () => invoke<ManualMovement[]>('stock_history'),
+	undoStockMovement: (id: number) => invoke<Product>('undo_stock_movement', { id }),
 	backupStatus: () => invoke<BackupStatus>('backup_status'),
 	createBackup: () => invoke<BackupMade>('create_backup'),
 	/** Backs up the current data first, and returns that backup. */
@@ -213,7 +257,9 @@ export const api = {
 	setBackupKeep: (keep: number) => invoke<void>('set_backup_keep', { keep }),
 	/** Opens a folder dialog. False when it is closed without picking one. */
 	pickBackupFolder: () => invoke<boolean>('pick_backup_folder'),
-	clearBackupFolder: () => invoke<void>('clear_backup_folder')
+	clearBackupFolder: () => invoke<void>('clear_backup_folder'),
+	/** The folder with the new spreadsheets. Null when the folder dialog is closed. */
+	exportSheets: () => invoke<string | null>('export_sheets')
 };
 
 /** True when a save was refused only because another product has the same code. */
@@ -226,6 +272,11 @@ export function today(): string {
 	const d = new Date();
 	const pad = (n: number) => String(n).padStart(2, '0');
 	return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** Whole days since a SQLite UTC time. */
+export function daysSince(utc: string, now = Date.now()): number {
+	return Math.floor((now - Date.parse(utc.replace(' ', 'T') + 'Z')) / 86_400_000);
 }
 
 /** SQLite UTC time ("YYYY-MM-DD HH:MM:SS") shown in local time. */

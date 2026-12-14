@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { api, localTime, type Backup, type BackupStatus } from '#lib/api.ts';
+	import { api, daysSince, localTime, type Backup, type BackupStatus } from '#lib/api.ts';
 	import { formatSize } from '#lib/size.ts';
 
 	let status = $state<BackupStatus | null>(null);
@@ -53,6 +53,24 @@
 			warning = safety.extra_error ?? '';
 		});
 
+	const exportSheets = () =>
+		run(async () => {
+			const dir = await api.exportSheets();
+			if (dir) notice = `Planillas guardadas en ${dir}.`;
+		});
+
+	/** Why the shop would lose data if this computer broke today. Null when all is well. */
+	const risk = $derived.by(() => {
+		if (!status) return null;
+		const { extra_dir, extra_at } = status.settings;
+		if (!extra_dir) return 'Todas las copias están en esta PC. Si se rompe, se pierde todo.';
+		if (!extra_at) return 'La segunda carpeta todavía no tiene copias. Hacer una ahora.';
+		const days = daysSince(extra_at);
+		return days > 7
+			? `La última copia en la segunda carpeta es de hace ${days} días. Conectarla y hacer una copia.`
+			: null;
+	});
+
 	const pickFolder = () =>
 		run(async () => {
 			if (await api.pickBackupFolder())
@@ -63,8 +81,8 @@
 <div class="page">
 	<h1>Copias de seguridad</h1>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
-	{#if status?.daily_error}
-		<p class="error" role="alert">Copia automática de hoy: {status.daily_error}</p>
+	{#if status?.auto_error}
+		<p class="error" role="alert">Última copia automática: {status.auto_error}</p>
 	{/if}
 	{#if notice}<p class="ok" role="status">{notice}</p>{/if}
 	{#if warning}<p class="error" role="alert">{warning}</p>{/if}
@@ -93,12 +111,13 @@
 			</div>
 		</div>
 		<p class="muted">
-			La app hace una copia sola la primera vez que se abre cada día, en
-			<span class="path">{status.dir}</span>. Guarda las últimas {status.settings.keep} y también una
+			La app hace copias sola: al abrirla y cada 2 horas si hubo cambios. Las guarda en
+			<span class="path">{status.dir}</span>. Quedan las últimas {status.settings.keep} y también una
 			por día de los últimos {status.settings.keep} días con copias.
 		</p>
 
 		<h2>Segunda carpeta</h2>
+		{#if risk}<p class="error">{risk}</p>{/if}
 		<div class="row">
 			{#if status.settings.extra_dir}
 				<span>Cada copia nueva también va a</span>
@@ -112,9 +131,20 @@
 					Dejar de copiar
 				</button>
 			{:else}
-				<span class="muted">Elegir un pendrive para tener copias si se rompe esta PC.</span>
+				<span class="muted">Elegir un pendrive o un disco externo.</span>
 				<button class="secondary small" disabled={busy} onclick={pickFolder}>Elegir carpeta</button>
 			{/if}
+		</div>
+
+		<h2>Planillas</h2>
+		<div class="row">
+			<span class="muted">
+				Productos, ventas, stock y precios para abrir en Excel, sin esta app. Van a la segunda
+				carpeta si está conectada.
+			</span>
+			<button class="secondary small" disabled={busy} onclick={exportSheets}>
+				Exportar planillas
+			</button>
 		</div>
 
 		<h2><span>Copias guardadas</span><span>{status.items.length}</span></h2>

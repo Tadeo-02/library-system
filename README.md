@@ -10,7 +10,7 @@ catalog, stock, prices and sales. Built to run well on low-end PCs.
 
 The app is in Spanish (Argentina), with prices in pesos.
 
-`F1` Vender (sale) · `F2` Catálogo · `F3` Precios (bulk prices) · `F4` Ventas (sales list) · `F5` Copias (backups) · `F12` Completar venta. A barcode scanner works as
+`F1` Vender (sale) · `F2` Catálogo · `F3` Precios (bulk prices) · `F4` Ventas (sales list) · `F5` Copias (backups) · `F6` Historial (undo) · `F12` Completar venta. A barcode scanner works as
 keyboard input in the Vender screen: scan, and the item goes in the cart.
 
 ## Stack
@@ -83,12 +83,15 @@ The installed app uses the same database as `npm run app`. The Windows part has 
 
 ## Backups
 
-The app makes a backup on the first start of each day, in `backups/` in the data folder. The Copias screen (`F5`)
+The app makes a backup when it starts and every two hours while something changes, in `backups/` in the data folder. The Copias screen (`F5`)
 makes one at any time, restores one, and can copy each new backup to a second folder such as a USB drive.
 
 - Each folder keeps the newest 14, plus the newest one of each of the last 14 days that have any. The screen can
   change that number; `npm run update` follows it too.
 - Restoring only takes backups made by this app, and backs up the current data first. Backups from older versions of the app are brought up to date.
+- Exportar planillas writes products, sales, stock and prices as CSV files for a spreadsheet.
+- [docs/continuidad.md](docs/continuidad.md) (in Spanish, for the shop) has the daily routine and what to do if the PC
+  breaks.
 - To move to another computer, pick the USB folder there: its backups show up in the list.
 
 ## Scripts
@@ -121,6 +124,7 @@ makes one at any time, restores one, and can copy each new backup to a second fo
 - Text on screen is Spanish; codes in the database stay in English (`src/lib/labels.ts` has their names).
 - Stock only changes through `stock_movements` rows; a trigger keeps `products.stock_qty` in sync.
 - Price changes are kept in `price_changes`; bulk edits share a `price_change_batches` row.
+- Undoing never deletes: it adds an opposite change whose `undoes` points to the first one.
 - ISBNs and barcodes can be shared (variant covers, reprints). Saving a shared code needs a second click, and a
   scan that finds several products lets the seller pick.
 - `products.authors` is display text, written from `product_contributors`. Change the contributors instead.

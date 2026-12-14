@@ -26,6 +26,9 @@ const PARTS: [&str; 3] = ["", "-wal", "-shm"];
 pub struct Settings {
     /// Second folder that gets a copy of every backup.
     pub extra_dir: Option<PathBuf>,
+    /// When the second folder got its newest backup (UTC). Kept here to know it while the
+    /// drive is unplugged.
+    pub extra_at: Option<String>,
     /// How many backups, and how many days, each folder keeps. See `rotate`.
     pub keep: usize,
 }
@@ -34,6 +37,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             extra_dir: None,
+            extra_at: None,
             keep: KEEP_DEFAULT,
         }
     }
@@ -64,6 +68,10 @@ pub struct Backups {
 impl Backups {
     pub fn new(data_dir: PathBuf) -> Self {
         Self { data_dir }
+    }
+
+    pub fn database(&self) -> PathBuf {
+        self.data_dir.join("library.db")
     }
 
     pub fn dir(&self) -> PathBuf {
@@ -110,8 +118,10 @@ impl Backups {
                 ));
             }
         }
+        let newest = dir.as_deref().map(|d| list_dir(d, true)).transpose()?;
         self.save_settings(&Settings {
             extra_dir: dir,
+            extra_at: newest.and_then(|items| Some(items.first()?.created_at.clone())),
             ..self.settings()
         })
     }
@@ -172,8 +182,8 @@ impl Backups {
     }
 
     fn copy_to_extra(&self, name: &str) -> Result<()> {
-        let Settings { extra_dir, keep } = self.settings();
-        let Some(extra) = extra_dir else {
+        let settings = self.settings();
+        let Some(extra) = settings.extra_dir.clone() else {
             return Ok(());
         };
         // Don't create it: an unplugged drive would leave the copy on this disk.
@@ -191,17 +201,22 @@ impl Backups {
             remove_parts(&part);
         }
         copied?;
+        let keep = settings.keep;
+        self.save_settings(&Settings {
+            extra_at: created_at(name),
+            ..settings
+        })?;
         rotate(&extra, keep)
     }
 
-    /// The first backup of the (local) day. `None` when there already is one.
-    pub fn create_daily(&self, conn: &Connection) -> Result<Option<Made>> {
+    /// The automatic backup. `None` when the newest one is less than two hours old.
+    pub fn create_if_due(&self, conn: &Connection) -> Result<Option<Made>> {
         let newest = list_dir(&self.dir(), false)?
             .into_iter()
             .map(|i| i.created_at)
             .max();
         let done: bool = conn.query_row(
-            "SELECT coalesce(date(?1, 'localtime') = date('now', 'localtime'), 0)",
+            "SELECT coalesce(abs(julianday('now') - julianday(?1)) * 24 < 1.99, 0)",
             [newest],
             |r| r.get(0),
         )?;
@@ -521,11 +536,11 @@ mod tests {
     }
 
     #[test]
-    fn one_daily_backup() {
+    fn automatic_backups_are_hours_apart() {
         let (_dir, b, conn) = setup();
         fake(&b.dir(), 1);
-        assert!(b.create_daily(&conn).unwrap().is_some());
-        assert!(b.create_daily(&conn).unwrap().is_none());
+        assert!(b.create_if_due(&conn).unwrap().is_some());
+        assert!(b.create_if_due(&conn).unwrap().is_none());
     }
 
     #[test]
@@ -604,6 +619,8 @@ mod tests {
         fs::remove_file(b.dir().join(&made.name)).unwrap();
         add(&conn, "Akira");
         assert!(b.list().unwrap()[0].in_extra);
+        let last = b.settings().extra_at;
+        assert!(last.is_some());
         b.restore(&mut conn, &made.name, true).unwrap();
         assert_eq!(titles(&conn), ["Saga"]);
 
@@ -611,6 +628,7 @@ mod tests {
         fs::remove_dir_all(&usb).unwrap();
         let made = b.create(&conn).unwrap();
         assert!(made.extra_error.unwrap().contains("no está conectada"));
+        assert_eq!(b.settings().extra_at, last); // still known while it is unplugged
         assert!(!usb.exists());
     }
 

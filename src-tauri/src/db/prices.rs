@@ -106,7 +106,10 @@ pub fn preview(conn: &Connection, c: &BulkChange) -> Result<Vec<PreviewLine>> {
 /// Apply the change to every product in one transaction. All or nothing.
 /// Each price change is logged in `price_changes` under one batch.
 pub fn apply(conn: &Connection, c: &BulkChange) -> Result<Applied> {
-    let lines = preview(conn, c)?;
+    let prices: Vec<_> = preview(conn, c)?
+        .iter()
+        .map(|l| (l.product_id, l.new_price_cents))
+        .collect();
     let tx = conn.unchecked_transaction()?;
     tx.execute(
         "INSERT INTO price_change_batches (mode, value, note) VALUES (?1, ?2, ?3)",
@@ -116,26 +119,128 @@ pub fn apply(conn: &Connection, c: &BulkChange) -> Result<Applied> {
             c.note.as_deref().filter(|n| !n.trim().is_empty())
         ],
     )?;
-    let batch_id = tx.last_insert_rowid();
+    let applied = set_prices(&tx, tx.last_insert_rowid(), &prices)?;
+    tx.commit()?;
+    Ok(applied)
+}
+
+/// Set each (product, price), logged under `batch_id`. Call it inside a transaction.
+fn set_prices(tx: &Connection, batch_id: i64, prices: &[(i64, i64)]) -> Result<Applied> {
     // The price history trigger reads the batch id from here.
     tx.execute(
         "INSERT OR REPLACE INTO app_state (key, value) VALUES ('current_price_batch', ?1)",
         [batch_id],
     )?;
     let mut changed = 0;
-    for l in &lines {
+    for &(id, price) in prices {
         changed += tx.execute(
             "UPDATE products SET price_cents = ?2, updated_at = datetime('now')
               WHERE id = ?1 AND price_cents <> ?2",
-            params![l.product_id, l.new_price_cents],
+            [id, price],
         )?;
     }
     tx.execute(
         "DELETE FROM app_state WHERE key = 'current_price_batch'",
         [],
     )?;
-    tx.commit()?;
     Ok(Applied { batch_id, changed })
+}
+
+/// One bulk change in the history.
+#[derive(Debug, Clone, Serialize)]
+pub struct Batch {
+    pub id: i64,
+    pub created_at: String,
+    pub mode: String,
+    pub value: i64,
+    pub note: Option<String>,
+    /// The change this one undid. `mode` and `value` mean nothing then.
+    pub undoes: Option<i64>,
+    /// Products whose price it changed.
+    pub products: i64,
+    /// How many of them are back at the price they had before it.
+    pub back: i64,
+}
+
+/// The latest bulk changes, newest first.
+pub fn history(conn: &Connection, limit: u32) -> Result<Vec<Batch>> {
+    let mut stmt = conn.prepare(
+        "SELECT b.id, b.created_at, b.mode, b.value, b.note, b.undoes,
+                COUNT(*), SUM(p.price_cents = c.old_price_cents)
+           FROM (SELECT * FROM price_change_batches x
+                  WHERE EXISTS (SELECT 1 FROM price_changes WHERE batch_id = x.id)
+                  ORDER BY id DESC LIMIT ?1) b
+           JOIN price_changes c ON c.batch_id = b.id
+           JOIN products p ON p.id = c.product_id
+          GROUP BY b.id ORDER BY b.id DESC",
+    )?;
+    let rows = stmt.query_map([limit], |r| {
+        Ok(Batch {
+            id: r.get(0)?,
+            created_at: r.get(1)?,
+            mode: r.get(2)?,
+            value: r.get(3)?,
+            note: r.get(4)?,
+            undoes: r.get(5)?,
+            products: r.get(6)?,
+            back: r.get(7)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UndoLine {
+    pub product_id: i64,
+    pub title: String,
+    pub current_price_cents: i64,
+    /// The price before the change, the one undoing puts back.
+    pub old_price_cents: i64,
+    /// The price was changed again after the change being undone.
+    pub changed_after: bool,
+}
+
+/// What undoing a bulk change would do, the ones that changed again first. Products that
+/// already are at their old price are left out.
+pub fn preview_undo(conn: &Connection, batch_id: i64) -> Result<Vec<UndoLine>> {
+    let mut stmt = conn.prepare(
+        "SELECT p.id, p.title, p.price_cents, c.old_price_cents,
+                p.price_cents <> c.new_price_cents AS changed_after
+           FROM price_changes c JOIN products p ON p.id = c.product_id
+          WHERE c.batch_id = ?1 AND p.price_cents <> c.old_price_cents
+          ORDER BY changed_after DESC, p.title COLLATE NOCASE, p.id",
+    )?;
+    let rows = stmt.query_map([batch_id], |r| {
+        Ok(UndoLine {
+            product_id: r.get(0)?,
+            title: r.get(1)?,
+            current_price_cents: r.get(2)?,
+            old_price_cents: r.get(3)?,
+            changed_after: r.get(4)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Put back the prices from before a bulk change. It is saved as a new change, so it can be
+/// undone too. Prices that changed again later stay, unless `overwrite`.
+pub fn undo(conn: &Connection, batch_id: i64, overwrite: bool) -> Result<Applied> {
+    let tx = conn.unchecked_transaction()?;
+    let prices: Vec<_> = preview_undo(&tx, batch_id)?
+        .iter()
+        .filter(|l| overwrite || !l.changed_after)
+        .map(|l| (l.product_id, l.old_price_cents))
+        .collect();
+    if prices.is_empty() {
+        return Err(Error::Invalid("No hay precios para deshacer".into()));
+    }
+    tx.execute(
+        "INSERT INTO price_change_batches (mode, value, undoes) VALUES ('set', 0, ?1)",
+        [batch_id],
+    )?;
+    let applied = set_prices(&tx, tx.last_insert_rowid(), &prices)?;
+    tx.commit()?;
+    Ok(applied)
 }
 
 #[cfg(test)]
@@ -194,6 +299,56 @@ mod tests {
             )
             .unwrap();
         assert_eq!(untagged, 1);
+    }
+
+    #[test]
+    fn undo_puts_prices_back_but_not_the_ones_changed_later() {
+        let conn = open_in_memory().unwrap();
+        let ids: Vec<_> = ["A", "B", "C"]
+            .map(|t| create(&conn, &comic(t, "1", 1000, 0)).unwrap().id)
+            .to_vec();
+        let prices = || -> Vec<i64> {
+            ids.iter()
+                .map(|&id| get(&conn, id).unwrap().price_cents)
+                .collect()
+        };
+        let change = BulkChange {
+            product_ids: ids.clone(),
+            mode: Mode::Percent,
+            value: 1000,
+            round_to_cents: None,
+            note: None,
+        };
+        let raise = apply(&conn, &change).unwrap().batch_id;
+        conn.execute(
+            "UPDATE products SET price_cents = 5 WHERE id = ?1",
+            [ids[2]],
+        )
+        .unwrap();
+
+        let lines = preview_undo(&conn, raise).unwrap();
+        assert_eq!(
+            (lines[0].title.as_str(), lines[0].changed_after),
+            ("C", true)
+        );
+        assert!(!lines[1].changed_after);
+
+        let first = undo(&conn, raise, false).unwrap();
+        assert_eq!((first.changed, prices()), (2, vec![1000, 1000, 5]));
+        assert!(undo(&conn, raise, false).is_err()); // only C is left, and it changed later
+        undo(&conn, raise, true).unwrap();
+        assert_eq!(prices(), [1000, 1000, 1000]);
+
+        // Undoing the undo brings the raise back.
+        undo(&conn, first.batch_id, false).unwrap();
+        assert_eq!(prices(), [1100, 1100, 1000]);
+
+        let h = history(&conn, 50).unwrap();
+        assert_eq!(h.len(), 4);
+        assert_eq!((h[0].undoes, h[0].products), (Some(first.batch_id), 2));
+        assert_eq!((h[3].undoes, h[3].products, h[3].back), (None, 3, 1));
+        assert_eq!(history(&conn, 1).unwrap().len(), 1);
+        assert!(undo(&conn, 999, true).is_err());
     }
 
     #[test]

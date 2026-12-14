@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
 
 use rusqlite::Connection;
 use serde::Serialize;
@@ -11,6 +12,7 @@ use tauri_plugin_dialog::DialogExt;
 use crate::backup::{Backups, Item, Made, Settings};
 use crate::db::{self, prices, products, sales, stock, tags};
 use crate::error::Result;
+use crate::export;
 
 pub struct Db(pub Mutex<Connection>);
 
@@ -138,20 +140,53 @@ pub fn sales_for_day(db: State<Db>, day: String) -> Result<Vec<sales::Sale>> {
     sales::list_for_day(&db.conn(), &day)
 }
 
+/// Rows each section of the history shows.
+const HISTORY_LIMIT: u32 = 50;
+
+#[tauri::command]
+pub fn recent_sales(db: State<Db>) -> Result<Vec<sales::Sale>> {
+    sales::recent(&db.conn(), HISTORY_LIMIT)
+}
+
+#[tauri::command]
+pub fn price_history(db: State<Db>) -> Result<Vec<prices::Batch>> {
+    prices::history(&db.conn(), HISTORY_LIMIT)
+}
+
+#[tauri::command]
+pub fn preview_price_undo(db: State<Db>, id: i64) -> Result<Vec<prices::UndoLine>> {
+    prices::preview_undo(&db.conn(), id)
+}
+
+#[tauri::command]
+pub fn undo_price_change(db: State<Db>, id: i64, overwrite: bool) -> Result<prices::Applied> {
+    prices::undo(&db.conn(), id, overwrite)
+}
+
+#[tauri::command]
+pub fn stock_history(db: State<Db>) -> Result<Vec<stock::Manual>> {
+    stock::history(&db.conn(), HISTORY_LIMIT)
+}
+
+#[tauri::command]
+pub fn undo_stock_movement(db: State<Db>, id: i64) -> Result<products::Product> {
+    stock::undo(&db.conn(), id)
+}
+
 /// Backups, one at a time.
 pub struct BackupState(Mutex<BackupInner>);
 
 struct BackupInner {
     backups: Backups,
     /// What went wrong with the last automatic backup, for the Backups screen.
-    daily_error: Option<String>,
+    auto_error: Option<String>,
 }
 
 impl BackupState {
     pub fn new(data_dir: PathBuf) -> Self {
         Self(Mutex::new(BackupInner {
             backups: Backups::new(data_dir),
-            daily_error: None,
+            auto_error: None,
         }))
     }
 
@@ -159,19 +194,43 @@ impl BackupState {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// The automatic backup. Uses its own connection, so selling doesn't wait for it.
-    pub fn run_daily(&self, database: &Path) {
-        let mut inner = self.lock();
-        let made = Connection::open(database)
-            .map_err(Into::into)
-            .and_then(|conn| inner.backups.create_daily(&conn));
-        inner.daily_error = match made {
-            Ok(made) => made.and_then(|m| m.extra_error),
-            Err(e) => Some(e.to_string()),
+    /// Back up when the app starts and, while it is open, every two hours if something changed.
+    /// Never returns. Uses its own connection, so selling doesn't wait for it.
+    pub fn run_automatic(&self, database: &Path) {
+        let conn = match Connection::open(database) {
+            Ok(conn) => conn,
+            Err(e) => return self.lock().set_auto_error(Some(e.to_string())),
         };
-        if let Some(e) = &inner.daily_error {
-            log::error!("daily backup: {e}");
+        // SQLite changes this number when another connection saves something.
+        let version = || conn.pragma_query_value(None, "data_version", |r| r.get::<_, i64>(0));
+        let mut saved = None;
+        loop {
+            let now = version().ok();
+            if now.is_none() || now != saved {
+                let mut inner = self.lock();
+                match inner.backups.create_if_due(&conn) {
+                    Ok(Some(made)) => {
+                        saved = now;
+                        inner.set_auto_error(made.extra_error);
+                    }
+                    Ok(None) => {}
+                    Err(e) => inner.set_auto_error(Some(e.to_string())),
+                }
+            }
+            std::thread::sleep(AUTO_CHECK);
         }
+    }
+}
+
+/// How often to look whether an automatic backup is due.
+const AUTO_CHECK: Duration = Duration::from_secs(10 * 60);
+
+impl BackupInner {
+    fn set_auto_error(&mut self, error: Option<String>) {
+        if let Some(e) = &error {
+            log::error!("automatic backup: {e}");
+        }
+        self.auto_error = error;
     }
 }
 
@@ -180,7 +239,7 @@ pub struct BackupStatus {
     dir: PathBuf,
     settings: Settings,
     items: Vec<Item>,
-    daily_error: Option<String>,
+    auto_error: Option<String>,
 }
 
 // `(async)` runs these off the main thread: a slow drive must not freeze the window.
@@ -192,7 +251,7 @@ pub fn backup_status(state: State<BackupState>) -> Result<BackupStatus> {
         dir: inner.backups.dir(),
         settings: inner.backups.settings(),
         items: inner.backups.list()?,
-        daily_error: inner.daily_error.clone(),
+        auto_error: inner.auto_error.clone(),
     })
 }
 
@@ -200,7 +259,7 @@ pub fn backup_status(state: State<BackupState>) -> Result<BackupStatus> {
 pub fn create_backup(state: State<BackupState>, db: State<Db>) -> Result<Made> {
     let mut inner = state.lock();
     let made = inner.backups.create(&db.conn())?;
-    inner.daily_error = None;
+    inner.auto_error = None;
     Ok(made)
 }
 
@@ -238,4 +297,25 @@ pub fn pick_backup_folder(app: AppHandle, state: State<BackupState>) -> Result<b
 #[tauri::command(async)]
 pub fn clear_backup_folder(state: State<BackupState>) -> Result<()> {
     state.lock().backups.set_extra_dir(None)
+}
+
+/// Write the data as spreadsheets to the second folder, or to one picked now when there is
+/// none connected. Returns where they are, or `None` when the person closes the dialog.
+#[tauri::command(async)]
+pub fn export_sheets(app: AppHandle, state: State<BackupState>) -> Result<Option<PathBuf>> {
+    let (database, extra) = {
+        let backups = &state.lock().backups;
+        (backups.database(), backups.settings().extra_dir)
+    };
+    let dir = match extra.filter(|d| d.is_dir()) {
+        Some(dir) => dir,
+        None => match app.dialog().file().blocking_pick_folder() {
+            Some(picked) => picked
+                .into_path()
+                .map_err(|e| crate::error::Error::Invalid(e.to_string()))?,
+            None => return Ok(None),
+        },
+    };
+    // Its own connection, so selling doesn't wait for a slow drive.
+    export::write_all(&Connection::open(database)?, &dir).map(Some)
 }
