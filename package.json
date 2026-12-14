@@ -20,6 +20,9 @@
 		"tauri": "tauri",
 		"app": "tauri dev",
 		"app:build": "tauri build",
+		"desktop:install": "node desktop/cli.js install",
+		"desktop:uninstall": "node desktop/cli.js uninstall",
+		"update": "node desktop/cli.js update",
 		"seed:ovnipress": "cargo run --quiet --manifest-path src-tauri/Cargo.toml --example seed_ovnipress --"
 	},
 	"devDependencies": {
