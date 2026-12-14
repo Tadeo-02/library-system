@@ -2,9 +2,12 @@
 	import { api, type Payment, type Product, type Sale } from '#lib/api.ts';
 	import { addToCart, setQty, shortLines, subtotal, type CartLine } from '#lib/cart.ts';
 	import { formatCents, parseCents } from '#lib/money.ts';
+	import { editionLabel, seriesLabel } from '#lib/product.ts';
+	import ProductName from '#lib/ProductName.svelte';
 
 	let input = $state('');
 	let matches = $state<Product[]>([]);
+	let matchNote = $state('');
 	let cart = $state<CartLine[]>([]);
 	let discount = $state('');
 	let payment = $state<Payment>('cash');
@@ -41,9 +44,20 @@
 		error = '';
 		if (!input.trim()) return;
 		try {
-			const hit = await api.findByCode(input);
-			if (hit) return add(hit);
-			matches = await api.searchProducts(input);
+			const hits = await api.findByCode(input);
+			if (hits.length === 1) return add(hits[0]);
+			if (hits.length > 1) {
+				// Variant covers and reprints can share a code: the seller picks.
+				matches = hits;
+				matchNote = `${hits.length} products share this code`;
+				return;
+			}
+			const page = await api.searchProducts(input);
+			matches = page.items;
+			matchNote =
+				page.total > page.items.length
+					? `first ${page.items.length} of ${page.total} matches`
+					: `${page.total} matches`;
 			if (matches.length === 1) add(matches[0]);
 			else if (matches.length === 0) error = `Nothing found for "${input}"`;
 		} catch (err) {
@@ -109,7 +123,7 @@
 		{/if}
 
 		{#if matches.length > 1}
-			<h2><span>Pick one</span><span class="muted">{matches.length} matches</span></h2>
+			<h2><span>Pick one</span><span class="muted">{matchNote}</span></h2>
 			<table>
 				<thead>
 					<tr>
@@ -119,8 +133,8 @@
 				<tbody>
 					{#each matches as p (p.id)}
 						<tr class="clickable" onclick={() => add(p)}>
-							<td><span class="kind {p.kind}">{p.kind}</span>{p.title}</td>
-							<td>{p.series ?? ''} {p.issue_number ?? ''}</td>
+							<td><ProductName product={p} /></td>
+							<td>{seriesLabel(p)}</td>
 							<td class="num">{p.stock_qty}</td>
 							<td class="num">{formatCents(p.price_cents)}</td>
 						</tr>
@@ -139,9 +153,7 @@
 					<strong>{last.title}</strong>
 					<span class="muted">
 						<span class="kind {last.kind}">{last.kind}</span>
-						{[last.authors, [last.series, last.issue_number].filter(Boolean).join(' #')]
-							.filter(Boolean)
-							.join(' · ')}
+						{[last.authors, seriesLabel(last), editionLabel(last)].filter(Boolean).join(' · ')}
 					</span>
 				</div>
 				<div class="stage-price">{formatCents(last.price_cents)}</div>
@@ -170,7 +182,7 @@
 					<tr class:selected={last?.id === l.product.id}>
 						<td class="code">{l.product.isbn ?? l.product.barcode ?? ''}</td>
 						<td>
-							<span class="kind {l.product.kind}">{l.product.kind}</span>{l.product.title}
+							<ProductName product={l.product} />
 							{#if l.qty > l.product.stock_qty}
 								<span class="warn">· only {l.product.stock_qty} in stock</span>
 							{/if}

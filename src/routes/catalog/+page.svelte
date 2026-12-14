@@ -1,71 +1,108 @@
 <script lang="ts">
 	import {
 		api,
-		type Kind,
+		isSharedCodeError,
 		type Movement,
 		type Product,
+		type ProductDetail,
 		type ProductFields,
+		type ProductOptions,
 		type StockReason,
 		localTime
 	} from '#lib/api.ts';
 	import { formatCents } from '#lib/money.ts';
+	import { noFilters, seriesLabel, toFilter } from '#lib/product.ts';
+	import ProductFilters from '#lib/ProductFilters.svelte';
 	import ProductForm from '#lib/ProductForm.svelte';
+	import ProductName from '#lib/ProductName.svelte';
 
-	let query = $state('');
-	let kind = $state<Kind | ''>('');
+	let choice = $state(noFilters());
+	let options = $state<ProductOptions | null>(null);
 	let rows = $state<Product[]>([]);
-	let selected = $state<Product | null>(null);
+	let total = $state(0);
+	let selected = $state<ProductDetail | null>(null);
 	let creating = $state(false);
 	let movements = $state<Movement[]>([]);
 	let error = $state('');
 	let notice = $state('');
+	// Set when a save was refused because another product has the same code.
+	let saveAnyway = $state<(() => void) | null>(null);
 
 	let qty = $state('');
 	let reason = $state<StockReason>('purchase');
 	let note = $state('');
 
+	let latest = 0;
 	async function load() {
+		const request = ++latest;
 		try {
-			rows = await api.searchProducts(query, { kind: kind || null });
+			const page = await api.searchProducts(choice.query, toFilter(choice));
+			if (request !== latest) return; // a newer search is on its way
+			rows = page.items;
+			total = page.total;
 		} catch (e) {
 			error = String(e);
 		}
 	}
 
+	async function loadOptions() {
+		try {
+			options = await api.productOptions();
+		} catch (e) {
+			error = String(e);
+		}
+	}
+	loadOptions();
+
 	$effect(() => {
-		void query;
-		void kind;
 		load();
 	});
 
-	async function select(p: Product) {
-		creating = false;
-		selected = p;
+	function clearMessages() {
 		notice = error = '';
-		movements = await api.stockMovements(p.id);
+		saveAnyway = null;
+	}
+
+	async function select(id: number) {
+		clearMessages();
+		try {
+			const [detail, moves] = await Promise.all([api.productDetail(id), api.stockMovements(id)]);
+			creating = false;
+			selected = detail;
+			movements = moves;
+		} catch (e) {
+			error = String(e);
+		}
+	}
+
+	function saveFailed(e: unknown, retry: () => void) {
+		error = String(e);
+		saveAnyway = isSharedCodeError(e) ? retry : null;
 	}
 
 	async function save(fields: ProductFields) {
 		if (!selected) return;
+		const id = selected.id;
+		clearMessages();
 		try {
-			selected = await api.updateProduct(selected.id, fields);
+			await api.updateProduct(id, fields);
+			selected = await api.productDetail(id);
 			notice = 'Saved.';
-			error = '';
-			await load();
+			await Promise.all([load(), loadOptions()]);
 		} catch (e) {
-			error = String(e);
+			saveFailed(e, () => save({ ...fields, allow_shared_code: true }));
 		}
 	}
 
 	async function create(fields: ProductFields, initialStock: number) {
+		clearMessages();
 		try {
 			const p = await api.createProduct({ ...fields, initial_stock: initialStock });
+			await Promise.all([load(), loadOptions()]);
+			await select(p.id);
 			notice = `Added "${p.title}".`;
-			error = '';
-			await load();
-			await select(p);
 		} catch (e) {
-			error = String(e);
+			saveFailed(e, () => create({ ...fields, allow_shared_code: true }, initialStock));
 		}
 	}
 
@@ -80,7 +117,8 @@
 		// Losses remove stock; adjustments use the sign typed.
 		const delta = reason === 'loss' ? -n : reason === 'adjustment' ? Math.trunc(Number(qty)) : n;
 		try {
-			selected = await api.adjustStock(selected.id, delta, reason, note);
+			const p = await api.adjustStock(selected.id, delta, reason, note);
+			selected = { ...selected, stock_qty: p.stock_qty };
 			movements = await api.stockMovements(selected.id);
 			qty = note = '';
 			notice = 'Stock updated.';
@@ -95,23 +133,17 @@
 <div class="layout">
 	<section class="list">
 		<h1>Catalog</h1>
-		<div class="row filters">
-			<input
-				type="search"
-				bind:value={query}
-				placeholder="Search title, author, series, ISBN or barcode"
-				aria-label="Search the catalog"
-			/>
-			<select bind:value={kind} aria-label="Kind">
-				<option value="">All kinds</option>
-				<option value="book">Books</option>
-				<option value="comic">Comics</option>
-				<option value="other">Other</option>
-			</select>
-			<button onclick={() => ((creating = true), (selected = null), (notice = error = ''))}>
+		<ProductFilters bind:choice {options}>
+			<button onclick={() => ((creating = true), (selected = null), clearMessages())}>
 				New product
 			</button>
-		</div>
+		</ProductFilters>
+		<p class="muted count" role="status">
+			{total}
+			{total === 1 ? 'product' : 'products'}{total > rows.length
+				? `, first ${rows.length} shown. Search or filter to narrow it down.`
+				: ''}
+		</p>
 		<table>
 			<thead>
 				<tr>
@@ -124,10 +156,10 @@
 			</thead>
 			<tbody>
 				{#each rows as p (p.id)}
-					<tr class="clickable" class:selected={selected?.id === p.id} onclick={() => select(p)}>
+					<tr class="clickable" class:selected={selected?.id === p.id} onclick={() => select(p.id)}>
 						<td class="code">{p.isbn ?? p.barcode ?? ''}</td>
-						<td><span class="kind {p.kind}">{p.kind}</span>{p.title}</td>
-						<td>{p.series ?? ''} {p.issue_number ?? ''}</td>
+						<td><ProductName product={p} /></td>
+						<td>{seriesLabel(p)}</td>
 						<td class="num">{formatCents(p.price_cents)}</td>
 						<td class="num" class:warn={p.stock_qty <= 0}>{p.stock_qty}</td>
 					</tr>
@@ -139,17 +171,29 @@
 	</section>
 
 	<aside class="panel">
-		{#if error}<p class="error" role="alert">{error}</p>{/if}
+		{#if error}
+			<div class="error" role="alert">
+				{error}
+				{#if saveAnyway}
+					<p class="anyway">
+						Right for variant covers and reprints. If not, check the code.
+						<button class="secondary small" onclick={saveAnyway}>Save anyway</button>
+					</p>
+				{/if}
+			</div>
+		{/if}
 		{#if notice}<p class="ok" role="status">{notice}</p>{/if}
 		{#if creating}
 			<h2>New product</h2>
-			<ProductForm withStock submitLabel="Add product" onsubmit={create} />
+			<ProductForm
+				{options}
+				submitLabel="Add product"
+				onsubmit={create}
+				onoptionschange={loadOptions}
+			/>
 		{:else if selected}
 			<h2><span>Edit</span><span class="muted">#{selected.id}</span></h2>
 			<p class="panel-title">{selected.title}</p>
-			{#key selected.id}
-				<ProductForm initial={selected} submitLabel="Save" onsubmit={save} />
-			{/key}
 
 			<h2><span>Stock</span><span>{selected.stock_qty} in stock</span></h2>
 			<form class="move" onsubmit={moveStock}>
@@ -180,6 +224,17 @@
 					{/each}
 				</tbody>
 			</table>
+
+			<h2>Details</h2>
+			{#key selected.id}
+				<ProductForm
+					initial={selected}
+					{options}
+					submitLabel="Save"
+					onsubmit={save}
+					onoptionschange={loadOptions}
+				/>
+			{/key}
 		{:else}
 			<h2>Product</h2>
 			<p class="muted">Pick a product to edit it or change its stock, or add a new one.</p>
@@ -197,12 +252,12 @@
 		padding: 16px 20px;
 		overflow: auto;
 	}
-	.filters {
-		margin-bottom: 10px;
+	.count {
+		margin: 0 0 4px;
 	}
-	.filters input {
-		flex: 1;
-		min-width: 200px;
+	.anyway {
+		margin: 6px 0 0;
+		color: var(--ink);
 	}
 	.panel {
 		border-left: 2px solid var(--ink);

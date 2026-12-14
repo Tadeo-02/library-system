@@ -242,7 +242,9 @@ td.empty {
 	margin-right: 6px;
 	color: var(--ink);
 }
-.kind.comic {
+/* Cyan informs: comic, and "not out yet". */
+.kind.comic,
+.kind.preorder {
 	color: var(--cyan);
 }
 .kind.other {

@@ -5,6 +5,13 @@ export type StockReason = 'purchase' | 'return' | 'adjustment' | 'loss';
 export type PriceMode = 'set' | 'amount' | 'percent';
 export type Payment = 'cash' | 'card' | 'transfer' | 'other';
 
+export type Role = 'author' | 'writer' | 'artist' | 'colorist' | 'cover' | 'translator' | 'other';
+
+export interface Contributor {
+	name: string;
+	role: Role;
+}
+
 export interface Product {
 	id: number;
 	kind: Kind;
@@ -12,21 +19,49 @@ export interface Product {
 	barcode: string | null;
 	title: string;
 	authors: string | null;
+	publisher: string | null;
 	series: string | null;
 	issue_number: string | null;
+	volume: string | null;
+	edition: string | null;
+	variant: string | null;
+	is_preorder: boolean;
 	price_cents: number;
 	stock_qty: number;
 }
 
+export interface ProductDetail extends Product {
+	series_total: number | null;
+	format: string | null;
+	pages: number | null;
+	/** YYYY-MM-DD */
+	release_date: string | null;
+	contributors: Contributor[];
+	tag_ids: number[];
+}
+
+/** An update replaces every field, so always send them all. */
 export interface ProductFields {
 	kind: Kind;
-	isbn?: string | null;
-	barcode?: string | null;
+	isbn: string | null;
+	barcode: string | null;
 	title: string;
-	authors?: string | null;
-	series?: string | null;
-	issue_number?: string | null;
+	contributors: Contributor[];
+	publisher: string | null;
+	series: string | null;
+	issue_number: string | null;
+	volume: string | null;
+	series_total: number | null;
+	edition: string | null;
+	variant: string | null;
+	format: string | null;
+	pages: number | null;
+	release_date: string | null;
+	is_preorder: boolean;
 	price_cents: number;
+	tag_ids: number[];
+	/** Save even if another product has the same ISBN or barcode. */
+	allow_shared_code?: boolean;
 }
 
 export interface NewProduct extends ProductFields {
@@ -36,6 +71,34 @@ export interface NewProduct extends ProductFields {
 export interface Filter {
 	kind?: Kind | null;
 	price_cents?: number | null;
+	publisher_id?: number | null;
+	series?: string | null;
+	/** Products must have all of these. */
+	tag_ids?: number[];
+}
+
+export interface ProductPage {
+	items: Product[];
+	/** All matches, which can be more than `items`. */
+	total: number;
+}
+
+export interface Tag {
+	id: number;
+	name: string;
+	products: number;
+}
+
+export interface TagGroup {
+	key: string;
+	name: string;
+	tags: Tag[];
+}
+
+export interface ProductOptions {
+	publishers: { id: number; name: string }[];
+	series: string[];
+	tag_groups: TagGroup[];
 }
 
 export interface Movement {
@@ -92,8 +155,14 @@ export interface AppInfo {
 export const api = {
 	appInfo: () => invoke<AppInfo>('app_info'),
 	searchProducts: (query: string, filter?: Filter) =>
-		invoke<Product[]>('search_products', { query, filter }),
-	findByCode: (code: string) => invoke<Product | null>('find_product_by_code', { code }),
+		invoke<ProductPage>('search_products', { query, filter }),
+	matchingProductIds: (query: string, filter?: Filter) =>
+		invoke<number[]>('matching_product_ids', { query, filter }),
+	/** Usually one product; variant covers and reprints can share a code. */
+	findByCode: (code: string) => invoke<Product[]>('find_products_by_code', { code }),
+	productDetail: (id: number) => invoke<ProductDetail>('product_detail', { id }),
+	productOptions: () => invoke<ProductOptions>('product_options'),
+	createTag: (group: string, name: string) => invoke<number>('create_tag', { group, name }),
 	createProduct: (product: NewProduct) => invoke<Product>('create_product', { product }),
 	updateProduct: (id: number, product: ProductFields) =>
 		invoke<Product>('update_product', { id, product }),
@@ -113,6 +182,11 @@ export const api = {
 	voidSale: (id: number) => invoke<Sale>('void_sale', { id }),
 	salesForDay: (day: string) => invoke<Sale[]>('sales_for_day', { day })
 };
+
+/** True when a save was refused only because another product has the same code. */
+export function isSharedCodeError(error: unknown): boolean {
+	return String(error).endsWith('already uses this code');
+}
 
 /** Local date as YYYY-MM-DD. */
 export function today(): string {
