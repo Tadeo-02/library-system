@@ -35,4 +35,23 @@ describe('backupDatabase', () => {
 		expect(readdirSync(path.join(dir, 'backups'))).toHaveLength(10);
 		expect(readFileSync(db, 'utf8')).toBe('data');
 	});
+
+	it('keeps the earlier days when one day has many', () => {
+		const db = path.join(dir, 'library.db');
+		writeFileSync(db, 'data');
+		writeFileSync(path.join(dir, 'backup-settings.json'), '{"keep":3}');
+		const early = [1, 2, 3, 4].map((day) => backupDatabase(db, new Date(2027, 0, day, 12)));
+		const busy = [1, 2, 3, 4, 5].map((min) => backupDatabase(db, new Date(2027, 0, 5, 12, min)));
+		expect([...early, ...busy].map((file) => existsSync(file))).toEqual([
+			false,
+			false,
+			true,
+			true,
+			false,
+			false,
+			true,
+			true,
+			true
+		]);
+	});
 });

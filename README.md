@@ -86,8 +86,9 @@ The installed app uses the same database as `npm run app`. The Windows part has 
 The app makes a backup on the first start of each day, in `backups/` in the data folder. The Copias screen (`F5`)
 makes one at any time, restores one, and can copy each new backup to a second folder such as a USB drive.
 
-- The newest 14 are kept in each folder. The screen can change that number; `npm run update` follows it too.
-- Restoring backs up the current data first. Backups from older versions of the app are brought up to date.
+- Each folder keeps the newest 14, plus the newest one of each of the last 14 days that have any. The screen can
+  change that number; `npm run update` follows it too.
+- Restoring only takes backups made by this app, and backs up the current data first. Backups from older versions of the app are brought up to date.
 - To move to another computer, pick the USB folder there: its backups show up in the list.
 
 ## Scripts
