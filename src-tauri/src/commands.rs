@@ -194,6 +194,15 @@ impl BackupState {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Call it before opening the database, which brings its schema up to date. If it fails the
+    /// app goes on: a shop that can't open the app is worse off, and the screen shows the error.
+    pub fn run_before_upgrade(&self) {
+        let mut inner = self.lock();
+        if let Err(e) = inner.backups.create_before_upgrade() {
+            inner.set_auto_error(Some(e.to_string()));
+        }
+    }
+
     /// Back up when the app starts and, while it is open, every two hours if something changed.
     /// Never returns. Uses its own connection, so selling doesn't wait for it.
     pub fn run_automatic(&self, database: &Path) {
