@@ -8,6 +8,12 @@
 
 	let { children }: LayoutProps = $props();
 
+	const today = new Date().toLocaleDateString(undefined, {
+		weekday: 'short',
+		day: 'numeric',
+		month: 'short'
+	});
+
 	const tabs = [
 		{ path: '/', label: 'Sale', key: 'F1' },
 		{ path: '/catalog', label: 'Catalog', key: 'F2' },
@@ -31,44 +37,76 @@
 	<title>Library System</title>
 </svelte:head>
 
-<nav>
-	<strong>Library System</strong>
-	{#each tabs as t (t.path)}
-		<a href={resolve(t.path)} aria-current={page.url.pathname === t.path ? 'page' : undefined}>
-			{t.label} <kbd>{t.key}</kbd>
-		</a>
-	{/each}
-</nav>
+<div class="app">
+	<nav>
+		<strong>Library System</strong>
+		{#each tabs as t (t.path)}
+			<a href={resolve(t.path)} aria-current={page.url.pathname === t.path ? 'page' : undefined}>
+				{t.label} <kbd>{t.key}</kbd>
+			</a>
+		{/each}
+		<span class="today">{today}</span>
+	</nav>
 
-<main>
-	{@render children()}
-</main>
+	<main>
+		{@render children()}
+	</main>
+</div>
 
 <style>
+	.app {
+		display: grid;
+		grid-template-rows: 44px 1fr;
+		height: 100vh;
+	}
 	nav {
 		display: flex;
 		align-items: stretch;
 		background: var(--ink);
-		color: #fff;
+		color: var(--paper);
+		font-family: var(--display);
+		font-weight: 700;
+		text-transform: uppercase;
+		letter-spacing: 0.02em;
 	}
 	nav strong {
-		padding: 6px 12px;
+		font-size: 18px;
+		display: flex;
+		align-items: center;
+		padding: 0 20px;
 	}
 	nav a {
-		padding: 6px 12px;
-		color: #ddd;
+		font-size: 16px;
+		display: flex;
+		align-items: center;
+		padding: 0 18px;
+		color: var(--paper);
 		text-decoration: none;
-		border-left: 1px solid #333;
+		border-left: 1px solid #3d3d3d;
+	}
+	nav a:hover {
+		background: #2b2b2b;
 	}
 	nav a[aria-current='page'] {
-		background: var(--bg);
+		background: var(--yellow);
 		color: var(--ink);
 	}
-	kbd {
-		font-size: 11px;
-		opacity: 0.7;
+	nav a:focus-visible {
+		outline-color: var(--yellow);
+		outline-offset: -4px;
+	}
+	.today {
+		margin-left: auto;
+		display: flex;
+		align-items: center;
+		padding: 0 18px;
+		font: 13px system-ui;
+		text-transform: none;
+		letter-spacing: 0;
+		color: #c4c4c4;
 	}
 	main {
-		padding: 10px;
+		min-height: 0;
+		overflow: auto;
 	}
 </style>

@@ -35,51 +35,120 @@
 	}
 </script>
 
-<h1>Sales</h1>
-{#if error}<p class="error" role="alert">{error}</p>{/if}
-<div class="row">
-	<input type="date" bind:value={day} aria-label="Day" />
-	<span><b>{completed.length}</b> sales, total <b>{formatCents(dayTotal)}</b></span>
+<div class="page">
+	<h1>Sales</h1>
+	{#if error}<p class="error" role="alert">{error}</p>{/if}
+	<div class="summary">
+		<label class="day">
+			<span class="label">Day</span>
+			<input type="date" bind:value={day} />
+		</label>
+		<div class="fig">
+			<span class="label">Sales</span>
+			<strong>{completed.length}</strong>
+		</div>
+		<div class="fig total">
+			<span class="label">Day total</span>
+			<strong>{formatCents(dayTotal)}</strong>
+		</div>
+	</div>
+
+	<table>
+		<thead>
+			<tr>
+				<th class="num">#</th><th>Time</th><th>Items</th><th>Payment</th><th class="num">
+					Total
+				</th><th></th>
+			</tr>
+		</thead>
+		<tbody>
+			{#each sales as s (s.id)}
+				<tr class:voided={s.status === 'voided'}>
+					<td class="num code id">{s.id}</td>
+					<td>{localTime(s.created_at)}</td>
+					<td>{s.items.map((i) => `${i.qty} × ${i.title}`).join(', ')}</td>
+					<td class="method">{s.payment_method}</td>
+					<td class="num">{formatCents(s.total_cents)}</td>
+					<td class="num actions">
+						{#if s.status === 'voided'}
+							<span class="stamp">Voided</span>
+						{:else if confirming === s.id}
+							<button class="danger small" onclick={() => voidSale(s.id)}>Yes, void</button>
+							<button class="secondary small" onclick={() => (confirming = null)}>No</button>
+						{:else}
+							<button class="secondary small" onclick={() => (confirming = s.id)}>Void</button>
+						{/if}
+					</td>
+				</tr>
+			{:else}
+				<tr><td colspan="6" class="empty">No sales this day.</td></tr>
+			{/each}
+		</tbody>
+	</table>
 </div>
 
-<table>
-	<thead>
-		<tr>
-			<th>#</th><th>Time</th><th>Items</th><th>Payment</th><th class="num">Total</th><th></th>
-		</tr>
-	</thead>
-	<tbody>
-		{#each sales as s (s.id)}
-			<tr class:voided={s.status === 'voided'}>
-				<td>{s.id}</td>
-				<td>{localTime(s.created_at)}</td>
-				<td>{s.items.map((i) => `${i.qty} × ${i.title}`).join(', ')}</td>
-				<td>{s.payment_method}</td>
-				<td class="num">{formatCents(s.total_cents)}</td>
-				<td>
-					{#if s.status === 'voided'}
-						voided
-					{:else if confirming === s.id}
-						<button class="danger" onclick={() => voidSale(s.id)}>Yes, void</button>
-						<button class="secondary" onclick={() => (confirming = null)}>No</button>
-					{:else}
-						<button class="secondary" onclick={() => (confirming = s.id)}>Void</button>
-					{/if}
-				</td>
-			</tr>
-		{:else}
-			<tr><td colspan="6" class="muted">No sales this day.</td></tr>
-		{/each}
-	</tbody>
-</table>
-
 <style>
-	.row {
-		margin-bottom: 6px;
-		gap: 16px;
+	.page {
+		padding: 16px 20px;
+	}
+	.summary {
+		display: flex;
+		align-items: stretch;
+		border: 2px solid var(--ink);
+		margin-bottom: 14px;
+	}
+	.day,
+	.fig {
+		display: flex;
+		flex-direction: column;
+		justify-content: center;
+		gap: 2px;
+		padding: 8px 16px;
+		border-left: 1px solid var(--ink);
+	}
+	.day {
+		border-left: 0;
+	}
+	.fig strong {
+		font-family: var(--display);
+		font-size: 28px;
+		line-height: 1.1;
+	}
+	.fig.total {
+		margin-left: auto;
+		background: var(--ink);
+		color: var(--yellow);
+		text-align: right;
+		min-width: 220px;
+	}
+	.fig.total .label {
+		color: var(--yellow);
+	}
+	.actions,
+	.id {
+		width: 1%;
+	}
+	.method {
+		text-transform: capitalize;
+	}
+	.actions button + button {
+		margin-left: 4px;
 	}
 	tr.voided td {
 		color: var(--muted);
 		text-decoration: line-through;
+	}
+	tr.voided td.actions {
+		text-decoration: none;
+	}
+	.stamp {
+		font-family: var(--display);
+		font-weight: 700;
+		text-transform: uppercase;
+		color: var(--danger);
+		background: var(--danger-tint);
+		border: 1px dashed var(--danger);
+		padding: 1px 8px;
+		white-space: nowrap;
 	}
 </style>

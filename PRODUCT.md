@@ -1,0 +1,63 @@
+# Product
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+web
+
+(Desktop app: Tauri 2 window using the system web view, SvelteKit static SPA. Runs on Linux and Windows.)
+
+## Users
+
+**Primary: the clerk at the counter.** Shop staff ring up sales while customers wait in line. They have a barcode scanner in one hand and the keyboard in front of them. Each sale needs to be fast, readable at a glance, and impossible to get wrong.
+
+**Secondary: the owner/manager.** Works on the catalog, stock and prices outside of rush moments, often after hours. That includes bulk price changes and the daily sales review. Users and roles are planned but not built yet. For now, everyone uses the same screens.
+
+## Product Purpose
+
+Point of sale and inventory for a bookstore / comic book shop: catalog, stock, prices and sales in one small desktop app. Success means the clerk finishes a sale without touching the mouse, stock and money always add up, and the owner can change many prices at once without a spreadsheet.
+
+## Positioning
+
+Built first for one known client shop, not as a general product. It may be generalized later. It knows about books and comics: ISBN, series and issue numbers, volumes and formats are part of the data model. It runs offline on the shop's own low-end PC with a local SQLite database, so there is no cloud account and no subscription.
+
+## Operating Context
+
+- Shop counter, low-end PC, ordinary monitor, often with no time to read.
+- The barcode scanner works as keyboard input. On the Sale screen, scanning adds the item to the cart.
+- Keyboard-first navigation: `F1` Sale, `F2` Catalog, `F3` Bulk prices, `F4` Sales, `F12` Complete sale.
+- Payment methods are recorded per sale. A discount can be applied per sale.
+- Planned (the "Grow" list in Trailhead): reports, suppliers and purchase orders, users and roles, backups, receipts.
+
+## Capabilities and Constraints
+
+- Built today: the Sale screen (scan or search, cart, discount, payment method, complete), the catalog with stock, bulk price changes (set / amount / percent, kept as batches), and daily sales.
+- **Language and currency: Spanish (Argentina), pesos (ARS).** The current code is in English with USD as the default and still needs to be migrated.
+- Must stay fast on low-end PCs: no heavy UI libraries, no animations, no big fonts or images.
+- The UI is flat: no rounded corners, no shadows.
+- Money is integer cents. Stock changes only through `stock_movements`. Price history is kept in `price_changes`.
+- Product kinds: `book`, `comic`, `other` (merch, bags…).
+- Undecided: the receipt format and printer hardware, and the role split between clerk and owner.
+
+## Brand Commitments
+
+- Working name: "Library System". No logo or brand assets beyond the default favicon. The client's shop name and identity have not been provided yet.
+- The full design pass is done together with the owner (Tadeo), not decided alone.
+
+## Evidence on Hand
+
+- No real catalog data, screenshots or client assets in the repo yet. Don't make up shop names, titles or sales figures as if they were real.
+- The client's bulk-price request is recorded as a Done card in Trailhead ("Option to change multiple prices at once…").
+
+## Product Principles
+
+1. **The counter comes first.** Any change that slows a sale or makes the clerk reach for the mouse needs a strong reason.
+2. **Keyboard and scanner are the main input.** Every main action has a key, and focus always goes back to where the next scan lands.
+3. **Numbers must be trustworthy.** Totals, stock and price changes are exact and auditable. Never hide or round away money.
+4. **Light on the machine.** It has to run smoothly on an old PC. Leave out anything that costs speed without helping the task.
+5. **Plain and direct.** Spanish wording a clerk understands right away. Errors say what to do next.
+
+## Accessibility & Inclusion
+
+No formal standard set. Practical needs: text that is easy to read on low-quality monitors, enough contrast for a bright shop, and full keyboard operation.

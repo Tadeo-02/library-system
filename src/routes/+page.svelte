@@ -10,7 +10,15 @@
 	let payment = $state<Payment>('cash');
 	let error = $state('');
 	let lastSale = $state<Sale | null>(null);
+	let last = $state<Product | null>(null);
 	let scanBox: HTMLInputElement;
+
+	const methods: { value: Payment; label: string }[] = [
+		{ value: 'cash', label: 'Cash' },
+		{ value: 'card', label: 'Card' },
+		{ value: 'transfer', label: 'Transfer' },
+		{ value: 'other', label: 'Other' }
+	];
 
 	const sub = $derived(subtotal(cart));
 	const discountCents = $derived(discount.trim() ? parseCents(discount) : 0);
@@ -19,6 +27,8 @@
 
 	function add(p: Product) {
 		cart = addToCart(cart, p);
+		last = p;
+		lastSale = null;
 		input = '';
 		matches = [];
 		error = '';
@@ -54,6 +64,7 @@
 				discount_cents: discountCents
 			});
 			cart = [];
+			last = null;
 			discount = '';
 			payment = 'cash';
 			scanBox.focus();
@@ -72,125 +83,398 @@
 
 <svelte:window {onkeydown} />
 
-<h1>Sale</h1>
-{#if error}<p class="error" role="alert">{error}</p>{/if}
-{#if lastSale}
-	<p class="ok">
-		Sale #{lastSale.id} saved: {formatCents(lastSale.total_cents)} ({lastSale.payment_method}).
-	</p>
-{/if}
+<h1 class="visually-hidden">Sale</h1>
 
-<form class="row" onsubmit={lookup}>
-	<!-- svelte-ignore a11y_autofocus -->
-	<input
-		bind:this={scanBox}
-		bind:value={input}
-		placeholder="Scan barcode / ISBN or type a title, then Enter"
-		style="flex: 1"
-		autofocus
-	/>
-	<button>Add</button>
-</form>
+<div class="sale">
+	<section class="work">
+		<form class="scan" onsubmit={lookup}>
+			<label for="scan" class="scan-label">Scan</label>
+			<!-- svelte-ignore a11y_autofocus -->
+			<input
+				id="scan"
+				bind:this={scanBox}
+				bind:value={input}
+				placeholder="Barcode / ISBN, or type a title, then Enter"
+				autocomplete="off"
+				autofocus
+			/>
+			<button class="secondary">Add</button>
+		</form>
 
-{#if matches.length > 1}
-	<table>
-		<thead>
-			<tr>
-				<th>Pick one</th><th>Series #</th><th class="num">Price</th><th class="num">Stock</th>
-			</tr>
-		</thead>
-		<tbody>
-			{#each matches as p (p.id)}
-				<tr class="clickable" onclick={() => add(p)}>
-					<td>{p.title}</td>
-					<td>{p.series ?? ''} {p.issue_number ?? ''}</td>
-					<td class="num">{formatCents(p.price_cents)}</td>
-					<td class="num">{p.stock_qty}</td>
-				</tr>
-			{/each}
-		</tbody>
-	</table>
-{/if}
+		{#if error}<p class="error" role="alert">{error}</p>{/if}
+		{#if lastSale}
+			<p class="ok" role="status">
+				Sale #{lastSale.id} saved: {formatCents(lastSale.total_cents)} ({lastSale.payment_method}).
+			</p>
+		{/if}
 
-<h2>Cart</h2>
-<table>
-	<thead>
-		<tr>
-			<th>Item</th><th class="num">Unit</th><th class="num">Qty</th><th class="num">Total</th><th
-			></th>
-		</tr>
-	</thead>
-	<tbody>
-		{#each cart as l (l.product.id)}
-			<tr>
-				<td>
-					{l.product.title}
-					{#if l.qty > l.product.stock_qty}<span class="error-text">
-							(only {l.product.stock_qty} in stock)
-						</span>{/if}
-				</td>
-				<td class="num">{formatCents(l.product.price_cents)}</td>
-				<td class="num">
-					<input
+		{#if matches.length > 1}
+			<h2><span>Pick one</span><span class="muted">{matches.length} matches</span></h2>
+			<table>
+				<thead>
+					<tr>
+						<th>Title</th><th>Series #</th><th class="num">Stock</th><th class="num">Price</th>
+					</tr>
+				</thead>
+				<tbody>
+					{#each matches as p (p.id)}
+						<tr class="clickable" onclick={() => add(p)}>
+							<td><span class="kind {p.kind}">{p.kind}</span>{p.title}</td>
+							<td>{p.series ?? ''} {p.issue_number ?? ''}</td>
+							<td class="num">{p.stock_qty}</td>
+							<td class="num">{formatCents(p.price_cents)}</td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		{/if}
+
+		<div class="stage" aria-live="polite">
+			{#if last}
+				<div class="stage-meta">
+					<span class="label">Last scanned</span>
+					<span class="stage-code">{last.isbn ?? last.barcode ?? ''}</span>
+				</div>
+				<div class="stage-title">
+					<strong>{last.title}</strong>
+					<span class="muted">
+						<span class="kind {last.kind}">{last.kind}</span>
+						{[last.authors, [last.series, last.issue_number].filter(Boolean).join(' #')]
+							.filter(Boolean)
+							.join(' · ')}
+					</span>
+				</div>
+				<div class="stage-price">{formatCents(last.price_cents)}</div>
+			{:else}
+				<div class="stage-meta"><span class="label">Last scanned</span></div>
+				<div class="stage-title stage-empty">Scan an item to start a sale.</div>
+			{/if}
+		</div>
+
+		<h2>
+			<span>Cart · {cart.length} {cart.length === 1 ? 'item' : 'items'}</span>
+			<span>{cart.reduce((n, l) => n + l.qty, 0)} units</span>
+		</h2>
+		<table class="cart">
+			<thead>
+				<tr>
+					<th>Code</th><th>Item</th><th class="num">Stock</th><th class="num">Unit</th><th
 						class="num"
-						type="number"
-						min="0"
-						value={l.qty}
-						onchange={(e) => (cart = setQty(cart, l.product.id, Number(e.currentTarget.value)))}
-						aria-label="Quantity"
-					/>
-				</td>
-				<td class="num">{formatCents(l.product.price_cents * l.qty)}</td>
-				<td>
-					<button class="secondary" onclick={() => (cart = setQty(cart, l.product.id, 0))}>
-						Remove
-					</button>
-				</td>
-			</tr>
-		{:else}
-			<tr><td colspan="5" class="muted">Empty. Scan or search to add items.</td></tr>
-		{/each}
-	</tbody>
-</table>
+					>
+						Qty
+					</th><th class="num">Total</th><th></th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each cart as l (l.product.id)}
+					<tr class:selected={last?.id === l.product.id}>
+						<td class="code">{l.product.isbn ?? l.product.barcode ?? ''}</td>
+						<td>
+							<span class="kind {l.product.kind}">{l.product.kind}</span>{l.product.title}
+							{#if l.qty > l.product.stock_qty}
+								<span class="warn">· only {l.product.stock_qty} in stock</span>
+							{/if}
+						</td>
+						<td class="num" class:warn={l.qty > l.product.stock_qty}>{l.product.stock_qty}</td>
+						<td class="num">{formatCents(l.product.price_cents)}</td>
+						<td class="num">
+							<input
+								class="qty"
+								type="number"
+								min="0"
+								value={l.qty}
+								onchange={(e) => (cart = setQty(cart, l.product.id, Number(e.currentTarget.value)))}
+								aria-label="Quantity of {l.product.title}"
+							/>
+						</td>
+						<td class="num">{formatCents(l.product.price_cents * l.qty)}</td>
+						<td class="num">
+							<button
+								class="secondary small"
+								onclick={() => (cart = setQty(cart, l.product.id, 0))}
+							>
+								Remove
+							</button>
+						</td>
+					</tr>
+				{:else}
+					<tr><td colspan="7" class="empty">Empty. Scan or search to add items.</td></tr>
+				{/each}
+			</tbody>
+		</table>
+		{#if short.length}
+			<p class="warn short">
+				Not enough stock for {short.map((l) => l.product.title).join(', ')}. Lower the quantity to
+				complete the sale.
+			</p>
+		{/if}
+	</section>
 
-<div class="totals">
-	<span>Subtotal <b>{formatCents(sub)}</b></span>
-	<label>Discount <input class="num" bind:value={discount} placeholder="0.00" /></label>
-	<label>
-		Payment
-		<select bind:value={payment}>
-			<option value="cash">Cash</option>
-			<option value="card">Card</option>
-			<option value="transfer">Transfer</option>
-			<option value="other">Other</option>
-		</select>
-	</label>
-	<span class="total">Total {formatCents(Math.max(total, 0))}</span>
-	<button disabled={!cart.length || short.length > 0} onclick={complete}>
-		Complete sale <kbd>F12</kbd>
-	</button>
+	<aside class="pay">
+		<div class="block">
+			<div class="line">
+				<span class="label">Subtotal</span><span class="sub">{formatCents(sub)}</span>
+			</div>
+			<div class="line">
+				<label class="label" for="discount">Discount</label>
+				<input id="discount" class="num" bind:value={discount} placeholder="0.00" />
+			</div>
+		</div>
+		<fieldset class="block">
+			<legend class="label">Payment</legend>
+			<div class="methods">
+				{#each methods as m (m.value)}
+					<label class:on={payment === m.value}>
+						<input type="radio" name="payment" value={m.value} bind:group={payment} />
+						{m.label}
+					</label>
+				{/each}
+			</div>
+		</fieldset>
+		<div class="total">
+			<span class="label">Total to charge</span>
+			<output class="big">{formatCents(Math.max(total, 0))}</output>
+			<button class="primary charge" disabled={!cart.length || short.length > 0} onclick={complete}>
+				Complete sale <kbd>F12</kbd>
+			</button>
+		</div>
+	</aside>
 </div>
 
 <style>
-	.totals {
+	.sale {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) 360px;
+		height: 100%;
+	}
+	.work {
+		padding: 16px 20px;
+		overflow: auto;
+	}
+	.scan {
 		display: flex;
-		flex-wrap: wrap;
-		gap: 16px;
+		border: 2px solid var(--ink);
+		margin-bottom: 12px;
+	}
+	.scan-label {
+		background: var(--ink);
+		color: var(--paper);
+		font-family: var(--display);
+		font-weight: 700;
+		font-size: 15px;
+		text-transform: uppercase;
+		letter-spacing: 0.02em;
+		display: flex;
 		align-items: center;
-		justify-content: flex-end;
-		margin-top: 8px;
-		padding: 8px;
-		background: var(--panel);
-		border: 1px solid var(--line);
+		padding: 0 14px;
+	}
+	.scan input {
+		flex: 1;
+		border: 0;
+		font-size: 18px;
+		padding: 9px 12px;
+		min-width: 0;
+	}
+	.scan input:focus-visible {
+		outline: 0;
+		background: #fffbe0;
+	}
+	.scan button {
+		border: 0;
+		border-left: 2px solid var(--ink);
+	}
+	.stage {
+		display: grid;
+		grid-template-columns: 150px minmax(0, 1fr) auto;
+		gap: 0 20px;
+		align-items: center;
+		min-height: 92px;
+		padding: 12px 0;
+		margin-top: 4px;
+		border-top: 6px solid var(--ink);
+		border-bottom: 1px solid var(--ink);
+	}
+	.stage-meta {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		align-self: start;
+	}
+	.stage-meta .label {
+		align-self: start;
+		background: var(--cyan);
+		color: var(--paper);
+		padding: 1px 8px;
+	}
+	.stage-code {
+		font:
+			13px ui-monospace,
+			'DejaVu Sans Mono',
+			monospace;
+		color: var(--muted);
+		overflow-wrap: anywhere;
+	}
+	.stage-title {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		min-width: 0;
+	}
+	.stage-title strong {
+		font-family: var(--display);
+		font-size: 34px;
+		line-height: 1.05;
+		text-transform: uppercase;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.stage-empty {
+		color: var(--muted);
+		font-size: 16px;
+	}
+	.stage-price {
+		font-family: var(--display);
+		font-weight: 700;
+		font-size: 40px;
+		white-space: nowrap;
+	}
+	.cart .code {
+		width: 1%;
+	}
+	input.qty {
+		width: 4.5em;
+		text-align: right;
+		min-height: 28px;
+		padding: 2px 6px;
+	}
+	.short {
+		margin: 10px 0 0;
+	}
+	.pay {
+		border-left: 2px solid var(--ink);
+		display: flex;
+		flex-direction: column;
+		min-height: 0;
+	}
+	.block {
+		padding: 14px 18px;
+		border: 0;
+		border-bottom: 1px solid var(--rule);
+		margin: 0;
+	}
+	.line {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		padding: 3px 0;
+	}
+	.sub {
+		font-size: 20px;
+	}
+	.line input {
+		width: 130px;
+	}
+	legend {
+		padding: 0;
+		float: left;
+		width: 100%;
+		margin-bottom: 6px;
+	}
+	.methods {
+		clear: both;
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+		border: 1px solid var(--ink);
+	}
+	.methods label {
+		font-family: var(--display);
+		font-weight: 700;
+		text-transform: uppercase;
+		font-size: 15px;
+		text-align: center;
+		padding: 8px 0;
+		cursor: pointer;
+		border-left: 1px solid var(--ink);
+		border-top: 1px solid var(--ink);
+	}
+	.methods label:nth-child(odd) {
+		border-left: 0;
+	}
+	.methods label:nth-child(-n + 2) {
+		border-top: 0;
+	}
+	.methods label:hover {
+		background: var(--hover);
+	}
+	.methods label.on {
+		background: var(--ink);
+		color: var(--yellow);
+	}
+	.methods label:has(input:focus-visible) {
+		outline: 3px solid var(--cyan);
+		outline-offset: -3px;
+	}
+	.methods input {
+		position: absolute;
+		opacity: 0;
+		pointer-events: none;
 	}
 	.total {
-		font-size: 18px;
+		margin-top: auto;
+		background: var(--ink);
+		color: var(--paper);
+		padding: 16px 18px 18px;
+		display: flex;
+		flex-direction: column;
+	}
+	.total .label {
+		color: var(--yellow);
+	}
+	.big {
+		font-family: var(--display);
 		font-weight: 700;
+		font-size: 64px;
+		line-height: 1;
+		color: var(--yellow);
+		text-align: right;
+		margin: 6px 0 14px;
+		overflow-wrap: anywhere;
 	}
-	.error-text {
-		color: var(--danger);
+	.charge {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		font-size: 22px;
+		padding: 12px 16px;
+		border-color: var(--yellow);
 	}
-	h2 {
-		margin-top: 12px;
+	.charge:disabled {
+		background: #2e2e2e;
+		border-color: #555;
+		color: #9a9a9a;
+	}
+	.charge kbd {
+		font-size: 13px;
+		border-width: 2px;
+		padding: 1px 6px;
+	}
+	@media (max-width: 1180px) {
+		.sale {
+			grid-template-columns: minmax(0, 1fr) 320px;
+		}
+		.stage {
+			grid-template-columns: 120px minmax(0, 1fr) auto;
+			gap: 0 14px;
+		}
+		.stage-title strong {
+			font-size: 28px;
+		}
+		.stage-price {
+			font-size: 32px;
+		}
+		.big {
+			font-size: 56px;
+		}
 	}
 </style>

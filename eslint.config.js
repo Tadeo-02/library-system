@@ -5,7 +5,7 @@ import globals from 'globals';
 import ts from 'typescript-eslint';
 
 export default ts.config(
-	{ ignores: ['build/', '.svelte-kit/', 'src-tauri/', 'node_modules/', 'coverage/'] },
+	{ ignores: ['build/', '.svelte-kit/', 'src-tauri/', 'node_modules/', 'coverage/', '.claude/'] },
 	js.configs.recommended,
 	...ts.configs.recommended,
 	...svelte.configs.recommended,

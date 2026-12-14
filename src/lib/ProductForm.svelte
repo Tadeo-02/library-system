@@ -42,35 +42,46 @@
 <form onsubmit={submit} class="grid">
 	{#if error}<p class="error">{error}</p>{/if}
 	<label>
-		Kind
+		<span class="label">Kind</span>
 		<select bind:value={kind}>
 			<option value="book">Book</option>
 			<option value="comic">Comic</option>
 			<option value="other">Other</option>
 		</select>
 	</label>
-	<label>Title <input bind:value={title} required /></label>
-	<label>Authors <input bind:value={authors} /></label>
-	<label>ISBN <input bind:value={isbn} /></label>
-	<label>Barcode <input bind:value={barcode} /></label>
-	<label>Series <input bind:value={series} /></label>
-	<label>Issue / volume <input bind:value={issue} /></label>
-	<label>Price <input class="num" bind:value={price} required /></label>
+	<label><span class="label">Title</span> <input bind:value={title} required /></label>
+	<label><span class="label">Authors</span> <input bind:value={authors} /></label>
+	<label><span class="label">ISBN</span> <input bind:value={isbn} /></label>
+	<label><span class="label">Barcode</span> <input bind:value={barcode} /></label>
+	<label><span class="label">Series</span> <input bind:value={series} /></label>
+	<label><span class="label">Issue / volume</span> <input bind:value={issue} /></label>
+	<label><span class="label">Price</span> <input class="num" bind:value={price} required /></label>
 	{#if withStock}
-		<label>Initial stock <input class="num" type="number" min="0" bind:value={stock} /></label>
+		<label>
+			<span class="label">Initial stock</span>
+			<input class="num" type="number" min="0" bind:value={stock} />
+		</label>
 	{/if}
-	<div><button>{submitLabel}</button></div>
+	<div class="actions"><button>{submitLabel}</button></div>
 </form>
 
 <style>
 	.grid {
 		display: grid;
 		grid-template-columns: 1fr;
-		gap: 4px;
+		gap: 6px;
 	}
 	label {
 		display: grid;
 		grid-template-columns: 8em 1fr;
 		align-items: center;
+	}
+	label input.num {
+		width: auto;
+	}
+	.actions {
+		display: flex;
+		justify-content: flex-end;
+		margin-top: 4px;
 	}
 </style>
