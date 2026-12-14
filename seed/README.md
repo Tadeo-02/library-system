@@ -28,3 +28,13 @@ the repo, because it contains the store's descriptions.
 ```bash
 node scripts/fetch-ovnipress-sample.mjs --raw /tmp/ovni.jsonl --out seed/ovnipress-sample.json
 ```
+
+## Loading it into the app
+
+Close the app first. This adds the products to the app's own database, with tags, authors and made-up stock
+(1 to 10 units for products the store had). Running it again only adds what is missing.
+
+```bash
+npm run seed:ovnipress
+npm run seed:ovnipress -- --db /tmp/test.db   # another database
+```

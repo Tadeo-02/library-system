@@ -19,7 +19,8 @@
 		"test": "vitest run",
 		"tauri": "tauri",
 		"app": "tauri dev",
-		"app:build": "tauri build"
+		"app:build": "tauri build",
+		"seed:ovnipress": "cargo run --quiet --manifest-path src-tauri/Cargo.toml --example seed_ovnipress --"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
