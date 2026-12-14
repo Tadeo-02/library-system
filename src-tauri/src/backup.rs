@@ -26,7 +26,7 @@ const PARTS: [&str; 3] = ["", "-wal", "-shm"];
 pub struct Settings {
     /// Second folder that gets a copy of every backup.
     pub extra_dir: Option<PathBuf>,
-    /// How many backups each folder keeps.
+    /// How many backups, and how many days, each folder keeps. See `rotate`.
     pub keep: usize,
 }
 
@@ -144,12 +144,17 @@ impl Backups {
             conn.query_row("SELECT strftime('%Y-%m-%dT%H-%M-%S', 'now')", [], |r| {
                 r.get(0)
             })?;
-        let mut name = format!("library-{stamp}.db");
-        let mut n = 2;
-        while dir.join(&name).exists() {
-            name = format!("library-{stamp}-{n}.db");
-            n += 1;
-        }
+        // Backups made in the same second are numbered after the newest one, never reusing a
+        // name that was just dropped.
+        let last = list_dir(&dir, false)?
+            .iter()
+            .filter(|i| i.name.starts_with(&format!("library-{stamp}")))
+            .map(number)
+            .max();
+        let name = match last {
+            None => format!("library-{stamp}.db"),
+            Some(n) => format!("library-{stamp}-{}.db", n + 1),
+        };
         // Finish under another name first: a half-made file never looks like a backup.
         let part = dir.join(format!("{name}.part"));
         let written =
@@ -251,15 +256,16 @@ fn created_at(name: &str) -> Option<String> {
     ))
 }
 
-/// By date, then by the number that tells apart backups made in the same second.
+/// Tells apart backups made in the same second: 3 for "library-2026-12-14T03-11-55-3.db".
+fn number(item: &Item) -> u32 {
+    item.name
+        .trim_end_matches(".db")
+        .get(28..)
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(1)
+}
+
 fn sort_newest_first(items: &mut [Item]) {
-    let number = |i: &Item| -> u32 {
-        i.name
-            .trim_end_matches(".db")
-            .get(28..)
-            .and_then(|n| n.parse().ok())
-            .unwrap_or(1)
-    };
     items.sort_by(|a, b| (&b.created_at, number(b)).cmp(&(&a.created_at, number(a))));
 }
 
@@ -299,10 +305,25 @@ fn list_dir(dir: &Path, in_extra: bool) -> Result<Vec<Item>> {
     Ok(items)
 }
 
+/// Drop old backups. Keeps the newest `keep`, plus the newest one of each of the last `keep`
+/// days that have any: many backups in one day can't push out the earlier days.
+/// `desktop/backup.js` follows the same rule.
 fn rotate(dir: &Path, keep: usize) -> Result<()> {
-    for old in list_dir(dir, false)?.into_iter().skip(keep) {
-        fs::remove_file(dir.join(&old.name))?;
-        remove_parts(&dir.join(&old.name));
+    let clock = Connection::open_in_memory()?;
+    let mut local_day = clock.prepare("SELECT date(?1, 'localtime')")?;
+    let mut days: Vec<Option<String>> = Vec::new();
+    for (i, item) in list_dir(dir, false)?.into_iter().enumerate() {
+        let day = local_day.query_row([&item.created_at], |r| r.get(0))?;
+        // Newest first, so the first one seen of a day is its newest.
+        let first_of_day = !days.contains(&day);
+        if first_of_day {
+            days.push(day);
+        }
+        if i < keep || (first_of_day && days.len() <= keep) {
+            continue;
+        }
+        fs::remove_file(dir.join(&item.name))?;
+        remove_parts(&dir.join(&item.name));
     }
     Ok(())
 }
@@ -344,8 +365,10 @@ fn open_backup(path: &Path) -> Result<Connection> {
             "La copia es de una versión más nueva de la app. Actualizar la app primero".into(),
         ));
     }
-    if version < 1 {
-        return Err(Error::Invalid("La copia está vacía".into()));
+    if !db::is_ours(&conn)? {
+        return Err(Error::Invalid(
+            "Ese archivo no es una copia de esta app. No se cambió nada".into(),
+        ));
     }
     Ok(conn)
 }
@@ -453,6 +476,48 @@ mod tests {
         );
         assert!(b.dir().join("notes.db").exists());
         assert_eq!(fs::read_dir(b.dir()).unwrap().count(), 4);
+    }
+
+    #[test]
+    fn many_backups_in_one_day_keep_the_earlier_days() {
+        let (_dir, b, conn) = setup();
+        for day in 1..=5 {
+            fake(&b.dir(), day);
+        }
+        b.set_keep(3).unwrap();
+        let made: Vec<_> = (0..10).map(|_| b.create(&conn).unwrap().name).collect();
+        let names: Vec<_> = b.list().unwrap().into_iter().map(|i| i.name).collect();
+        assert_eq!(
+            names,
+            [
+                made[9].as_str(),
+                made[8].as_str(),
+                made[7].as_str(),
+                "library-2020-01-05T12-00-00.db",
+                "library-2020-01-04T12-00-00.db"
+            ]
+        );
+    }
+
+    #[test]
+    fn refuses_a_database_from_another_program() {
+        let (_dir, b, mut conn) = setup();
+        add(&conn, "Saga");
+        fs::create_dir_all(b.dir()).unwrap();
+        let name = "library-2020-01-01T12-00-00.db";
+        let other = Connection::open(b.dir().join(name)).unwrap();
+        // Right file name and version, and even a table with a familiar name.
+        other
+            .execute_batch("CREATE TABLE products (title TEXT)")
+            .unwrap();
+        other
+            .pragma_update(None, "user_version", db::latest_schema_version())
+            .unwrap();
+        drop(other);
+        let error = b.restore(&mut conn, name, false).unwrap_err().to_string();
+        assert!(error.contains("no es una copia de esta app"), "{error}");
+        assert_eq!(titles(&conn), ["Saga"]);
+        assert_eq!(b.list().unwrap().len(), 1); // not even a safety copy
     }
 
     #[test]

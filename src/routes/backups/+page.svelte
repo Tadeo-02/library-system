@@ -94,7 +94,8 @@
 		</div>
 		<p class="muted">
 			La app hace una copia sola la primera vez que se abre cada día, en
-			<span class="path">{status.dir}</span>
+			<span class="path">{status.dir}</span>. Guarda las últimas {status.settings.keep} y también una
+			por día de los últimos {status.settings.keep} días con copias.
 		</p>
 
 		<h2>Segunda carpeta</h2>

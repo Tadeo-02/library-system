@@ -54,6 +54,32 @@ pub fn schema_version(conn: &Connection) -> Result<i64> {
     Ok(conn.pragma_query_value(None, "user_version", |r| r.get(0))?)
 }
 
+/// Every table with its columns, and every index, trigger and view, by name.
+fn shape(conn: &Connection) -> Result<Vec<String>> {
+    // Names only: SQLite versions can word the same CREATE statement differently.
+    let mut stmt = conn.prepare(
+        "SELECT s.type || ' ' || s.name || ' ' || s.tbl_name || ' ' ||
+                coalesce((SELECT group_concat(c.name) FROM pragma_table_info(s.name) c
+                           WHERE s.type = 'table'), '')
+           FROM sqlite_schema s
+          WHERE s.name NOT LIKE 'sqlite\\_%' ESCAPE '\\'
+          ORDER BY 1",
+    )?;
+    let rows = stmt.query_map([], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Whether a database was made by this app: it has exactly what its schema version should.
+pub(crate) fn is_ours(conn: &Connection) -> Result<bool> {
+    let version = usize::try_from(schema_version(conn)?).unwrap_or(0);
+    if version == 0 || version > MIGRATIONS.len() {
+        return Ok(false);
+    }
+    let expected = Connection::open_in_memory()?;
+    migrate(&expected, version)?;
+    Ok(shape(conn)? == shape(&expected)?)
+}
+
 /// Apply migrations up to `target`. Each one runs in its own transaction, so a failed
 /// migration leaves the database as it was.
 fn migrate(conn: &Connection, target: usize) -> Result<()> {
@@ -89,6 +115,19 @@ mod tests {
         assert_eq!(schema_version(&conn).unwrap(), MIGRATIONS.len() as i64);
         migrate(&conn, MIGRATIONS.len()).unwrap();
         assert_eq!(schema_version(&conn).unwrap(), MIGRATIONS.len() as i64);
+    }
+
+    #[test]
+    fn knows_its_own_databases() {
+        for version in 1..=MIGRATIONS.len() {
+            let conn = Connection::open_in_memory().unwrap();
+            migrate(&conn, version).unwrap();
+            assert!(is_ours(&conn).unwrap(), "version {version}");
+        }
+        let conn = open_in_memory().unwrap();
+        conn.execute_batch("CREATE TRIGGER extra AFTER INSERT ON sales BEGIN SELECT 1; END")
+            .unwrap();
+        assert!(!is_ours(&conn).unwrap());
     }
 
     #[test]
