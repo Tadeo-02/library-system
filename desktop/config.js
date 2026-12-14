@@ -32,6 +32,8 @@ export const menuEntry = isWindows
 	? path.join(roaming, 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Library System.lnk')
 	: path.join(shareDir, 'applications', 'library-system.desktop');
 
+export const iconThemeDir = path.join(shareDir, 'icons', 'hicolor');
+
 /** Icon files in the user's icon theme, by size. */
 export const iconTargets = [
 	['32x32', '32x32.png'],
@@ -39,7 +41,7 @@ export const iconTargets = [
 	['256x256', '128x128@2x.png']
 ].map(([size, source]) => ({
 	source: path.join(iconsDir, source),
-	target: path.join(shareDir, 'icons', 'hicolor', size, 'apps', 'library-system.png')
+	target: path.join(iconThemeDir, size, 'apps', 'library-system.png')
 }));
 
 /** The shortcut on the desktop itself. The folder's name depends on the system language. */
