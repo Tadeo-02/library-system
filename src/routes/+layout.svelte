@@ -18,7 +18,8 @@
 		{ path: '/', label: 'Sale', key: 'F1' },
 		{ path: '/catalog', label: 'Catalog', key: 'F2' },
 		{ path: '/prices', label: 'Bulk prices', key: 'F3' },
-		{ path: '/sales', label: 'Sales', key: 'F4' }
+		{ path: '/sales', label: 'Sales', key: 'F4' },
+		{ path: '/backups', label: 'Backups', key: 'F5' }
 	] as const;
 
 	function onkeydown(e: KeyboardEvent) {
