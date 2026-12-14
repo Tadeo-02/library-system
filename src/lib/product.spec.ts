@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'vitest';
+import { editableContributors, editionLabel, noFilters, seriesLabel, toFilter } from './product.ts';
+import { testProduct } from './testing.ts';
+
+describe('product labels', () => {
+	it('shows issue and volume numbers', () => {
+		expect(seriesLabel(testProduct({ series: 'Saga', issue_number: '12' }))).toBe('Saga #12');
+		expect(seriesLabel(testProduct({ series: 'Akira', volume: '3' }))).toBe('Akira Vol. 3');
+		expect(seriesLabel(testProduct({ series: 'Akira' }))).toBe('Akira');
+		expect(seriesLabel(testProduct())).toBe('');
+	});
+
+	it('does not repeat an edition the title already has', () => {
+		const p = testProduct({
+			title: 'Watchmen (2DA EDICIÓN)',
+			edition: '2da edición',
+			variant: 'Variante 2'
+		});
+		expect(editionLabel(p)).toBe('Variante 2');
+	});
+});
+
+describe('editableContributors', () => {
+	it('splits the old author text only when there are no contributors', () => {
+		expect(editableContributors([], 'Moore, Alan; Gibbons, Dave; ')).toEqual([
+			{ name: 'Moore, Alan', role: 'author' },
+			{ name: 'Gibbons, Dave', role: 'author' }
+		]);
+		expect(editableContributors([{ name: 'Otomo', role: 'artist' }], 'Other')).toEqual([
+			{ name: 'Otomo', role: 'artist' }
+		]);
+		expect(editableContributors([], null)).toEqual([]);
+	});
+});
+
+describe('toFilter', () => {
+	it('drops everything set to "any"', () => {
+		expect(toFilter(noFilters())).toEqual({
+			kind: null,
+			publisher_id: null,
+			series: null,
+			tag_ids: []
+		});
+		const c = { ...noFilters(), series: 'Akira', tags: { type: 4, brand: '' as const, age: 9 } };
+		expect(toFilter(c)).toMatchObject({ series: 'Akira', tag_ids: [4, 9] });
+	});
+});

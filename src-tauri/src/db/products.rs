@@ -1,11 +1,14 @@
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, named_params, params};
 use serde::{Deserialize, Serialize};
 
+use crate::db::contributors::{self, Contributor};
+use crate::db::tags;
 use crate::error::{Error, Result};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
+    #[default]
     Book,
     Comic,
     Other,
@@ -34,6 +37,7 @@ impl Kind {
     }
 }
 
+/// What lists and the cart need. `Detail` has the rest.
 #[derive(Debug, Clone, Serialize)]
 pub struct Product {
     pub id: i64,
@@ -42,28 +46,70 @@ pub struct Product {
     pub barcode: Option<String>,
     pub title: String,
     pub authors: Option<String>,
+    pub publisher: Option<String>,
     pub series: Option<String>,
     pub issue_number: Option<String>,
+    pub volume: Option<String>,
+    pub edition: Option<String>,
+    pub variant: Option<String>,
+    pub is_preorder: bool,
     pub price_cents: i64,
     pub stock_qty: i64,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-pub struct NewProduct {
+/// Everything the edit form shows.
+#[derive(Debug, Clone, Serialize)]
+pub struct Detail {
+    #[serde(flatten)]
+    pub product: Product,
+    pub series_total: Option<i64>,
+    pub format: Option<String>,
+    pub pages: Option<i64>,
+    pub release_date: Option<String>,
+    pub contributors: Vec<Contributor>,
+    pub tag_ids: Vec<i64>,
+}
+
+/// Editable fields, used to create and to update. An update replaces them all, so the form
+/// must send every field: one left out is cleared.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Fields {
     pub kind: Kind,
     pub isbn: Option<String>,
     pub barcode: Option<String>,
     pub title: String,
-    pub authors: Option<String>,
+    pub contributors: Vec<Contributor>,
+    /// Publisher name, created if new.
+    pub publisher: Option<String>,
     pub series: Option<String>,
     pub issue_number: Option<String>,
+    pub volume: Option<String>,
+    pub series_total: Option<i64>,
+    pub edition: Option<String>,
+    pub variant: Option<String>,
+    pub format: Option<String>,
+    pub pages: Option<i64>,
+    /// YYYY-MM-DD
+    pub release_date: Option<String>,
+    pub is_preorder: bool,
     pub price_cents: i64,
+    pub tag_ids: Vec<i64>,
+    /// Variant covers and reprints can share a code. Off by default to catch typing mistakes.
+    pub allow_shared_code: bool,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct NewProduct {
+    #[serde(flatten)]
+    pub fields: Fields,
     #[serde(default)]
     pub initial_stock: i64,
 }
 
-const COLUMNS: &str =
-    "id, kind, isbn, barcode, title, authors, series, issue_number, price_cents, stock_qty";
+const COLUMNS: &str = "p.id, p.kind, p.isbn, p.barcode, p.title, p.authors, pub.name, p.series,
+     p.issue_number, p.volume, p.edition, p.variant, p.is_preorder, p.price_cents, p.stock_qty";
+const FROM: &str = "products p LEFT JOIN publishers pub ON pub.id = p.publisher_id";
 
 fn from_row(r: &Row) -> rusqlite::Result<Product> {
     Ok(Product {
@@ -73,118 +119,214 @@ fn from_row(r: &Row) -> rusqlite::Result<Product> {
         barcode: r.get(3)?,
         title: r.get(4)?,
         authors: r.get(5)?,
-        series: r.get(6)?,
-        issue_number: r.get(7)?,
-        price_cents: r.get(8)?,
-        stock_qty: r.get(9)?,
+        publisher: r.get(6)?,
+        series: r.get(7)?,
+        issue_number: r.get(8)?,
+        volume: r.get(9)?,
+        edition: r.get(10)?,
+        variant: r.get(11)?,
+        is_preorder: r.get(12)?,
+        price_cents: r.get(13)?,
+        stock_qty: r.get(14)?,
     })
 }
 
-fn blank_to_none(s: Option<String>) -> Option<String> {
-    s.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty())
+fn blank_to_none(s: &Option<String>) -> Option<&str> {
+    s.as_deref().map(str::trim).filter(|v| !v.is_empty())
 }
 
-pub fn create(conn: &Connection, p: NewProduct) -> Result<Product> {
-    let title = p.title.trim();
-    if title.is_empty() {
-        return Err(Error::Invalid("title is required".into()));
+/// "978-987-724-558-5" and "9789877245585" are the same code. Codes that aren't plain
+/// numbers are only trimmed.
+fn clean_code(code: &str) -> String {
+    let code = code.trim();
+    let bare: String = code
+        .chars()
+        .filter(|c| !matches!(c, ' ' | '-' | '\u{2013}'))
+        .collect();
+    let digits = bare.strip_suffix(['X', 'x']).unwrap_or(&bare);
+    if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
+        bare
+    } else {
+        code.to_owned()
     }
-    if p.price_cents < 0 {
-        return Err(Error::Invalid("price can't be negative".into()));
+}
+
+/// A spreadsheet that treats a 13-digit code as a number saves 9789877245585 as
+/// 9789880000000. Some of those even have a valid check digit.
+pub fn is_rounded_code(code: &str) -> bool {
+    code.len() == 13 && code.ends_with("000000") && code.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn checked_code(code: &Option<String>) -> Result<Option<String>> {
+    let Some(code) = blank_to_none(code).map(clean_code) else {
+        return Ok(None);
+    };
+    if is_rounded_code(&code) {
+        return Err(Error::Invalid(format!(
+            "{code} was rounded by a spreadsheet, scan the real code"
+        )));
     }
-    if p.initial_stock < 0 {
-        return Err(Error::Invalid("initial stock can't be negative".into()));
-    }
+    Ok(Some(code))
+}
+
+pub fn create(conn: &Connection, p: &NewProduct) -> Result<Product> {
     let tx = conn.unchecked_transaction()?;
-    tx.execute(
-        "INSERT INTO products (kind, isbn, barcode, title, authors, series, issue_number, price_cents)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        params![
-            p.kind.as_str(),
-            blank_to_none(p.isbn),
-            blank_to_none(p.barcode),
-            title,
-            blank_to_none(p.authors),
-            blank_to_none(p.series),
-            blank_to_none(p.issue_number),
-            p.price_cents,
-        ],
-    )?;
-    let id = tx.last_insert_rowid();
-    if p.initial_stock > 0 {
-        tx.execute(
-            "INSERT INTO stock_movements (product_id, qty_delta, reason) VALUES (?1, ?2, 'initial')",
-            params![id, p.initial_stock],
-        )?;
-    }
+    let id = insert(&tx, p)?;
     tx.commit()?;
     get(conn, id)
 }
 
-#[derive(Debug, Clone, Deserialize)]
-pub struct ProductUpdate {
-    pub kind: Kind,
-    pub isbn: Option<String>,
-    pub barcode: Option<String>,
-    pub title: String,
-    pub authors: Option<String>,
-    pub series: Option<String>,
-    pub issue_number: Option<String>,
-    pub price_cents: i64,
+/// `create` without its own transaction, for callers that add many products in one.
+pub fn insert(conn: &Connection, p: &NewProduct) -> Result<i64> {
+    if p.initial_stock < 0 {
+        return Err(Error::Invalid("initial stock can't be negative".into()));
+    }
+    if p.fields.price_cents < 0 {
+        return Err(Error::Invalid("price can't be negative".into()));
+    }
+    // The price goes in here, so setting it doesn't count as a price change in the history.
+    conn.execute(
+        "INSERT INTO products (kind, title, price_cents) VALUES (?1, '', ?2)",
+        params![p.fields.kind.as_str(), p.fields.price_cents],
+    )?;
+    let id = conn.last_insert_rowid();
+    write_fields(conn, id, &p.fields)?;
+    if p.initial_stock > 0 {
+        conn.execute(
+            "INSERT INTO stock_movements (product_id, qty_delta, reason) VALUES (?1, ?2, 'initial')",
+            params![id, p.initial_stock],
+        )?;
+    }
+    Ok(id)
 }
 
 /// Edit a product. Stock is not editable here: use stock movements.
-pub fn update(conn: &Connection, id: i64, p: ProductUpdate) -> Result<Product> {
-    let title = p.title.trim();
-    if title.is_empty() {
-        return Err(Error::Invalid("title is required".into()));
-    }
-    if p.price_cents < 0 {
-        return Err(Error::Invalid("price can't be negative".into()));
-    }
-    let n = conn.execute(
-        "UPDATE products
-            SET kind = ?2, isbn = ?3, barcode = ?4, title = ?5, authors = ?6, series = ?7,
-                issue_number = ?8, price_cents = ?9, updated_at = datetime('now')
-          WHERE id = ?1",
-        params![
-            id,
-            p.kind.as_str(),
-            blank_to_none(p.isbn),
-            blank_to_none(p.barcode),
-            title,
-            blank_to_none(p.authors),
-            blank_to_none(p.series),
-            blank_to_none(p.issue_number),
-            p.price_cents,
-        ],
-    )?;
-    if n == 0 {
-        return Err(Error::NotFound);
-    }
+pub fn update(conn: &Connection, id: i64, fields: &Fields) -> Result<Product> {
+    let tx = conn.unchecked_transaction()?;
+    get(&tx, id)?; // not found
+    write_fields(&tx, id, fields)?;
+    tx.commit()?;
     get(conn, id)
 }
 
-/// Find one active product by exact ISBN or barcode (scanner input).
-pub fn find_by_code(conn: &Connection, code: &str) -> Result<Option<Product>> {
-    let code = code.trim();
-    if code.is_empty() {
-        return Ok(None);
+fn write_fields(conn: &Connection, id: i64, f: &Fields) -> Result<()> {
+    let title = f.title.trim();
+    if title.is_empty() {
+        return Err(Error::Invalid("title is required".into()));
     }
-    Ok(conn
+    if f.price_cents < 0 {
+        return Err(Error::Invalid("price can't be negative".into()));
+    }
+    if f.pages.is_some_and(|n| n <= 0) || f.series_total.is_some_and(|n| n <= 0) {
+        return Err(Error::Invalid(
+            "pages and series total must be above zero".into(),
+        ));
+    }
+    let release_date = blank_to_none(&f.release_date);
+    if let Some(date) = release_date {
+        let valid: bool = conn.query_row("SELECT ?1 IS date(?1)", [date], |r| r.get(0))?;
+        if !valid {
+            return Err(Error::Invalid("release date must be YYYY-MM-DD".into()));
+        }
+    }
+    let isbn = checked_code(&f.isbn)?;
+    let barcode = checked_code(&f.barcode)?;
+    if !f.allow_shared_code {
+        for code in [&isbn, &barcode].into_iter().flatten() {
+            check_not_shared(conn, id, code)?;
+        }
+    }
+    let publisher_id = match blank_to_none(&f.publisher) {
+        Some(name) => Some(ensure_publisher(conn, name)?),
+        None => None,
+    };
+    let authors = contributors::set(conn, id, &f.contributors)?;
+    conn.prepare_cached(
+        "UPDATE products
+                SET kind = :kind, isbn = :isbn, barcode = :barcode, title = :title,
+                    authors = :authors, publisher_id = :publisher_id, series = :series,
+                    issue_number = :issue_number, volume = :volume, series_total = :series_total,
+                    edition = :edition, variant = :variant, format = :format, pages = :pages,
+                    release_date = :release_date, is_preorder = :is_preorder,
+                    price_cents = :price_cents, updated_at = datetime('now')
+              WHERE id = :id",
+    )?
+    .execute(named_params! {
+        ":id": id,
+        ":kind": f.kind.as_str(),
+        ":isbn": isbn,
+        ":barcode": barcode,
+        ":title": title,
+        ":authors": authors,
+        ":publisher_id": publisher_id,
+        ":series": blank_to_none(&f.series),
+        ":issue_number": blank_to_none(&f.issue_number),
+        ":volume": blank_to_none(&f.volume),
+        ":series_total": f.series_total,
+        ":edition": blank_to_none(&f.edition),
+        ":variant": blank_to_none(&f.variant),
+        ":format": blank_to_none(&f.format),
+        ":pages": f.pages,
+        ":release_date": release_date,
+        ":is_preorder": f.is_preorder,
+        ":price_cents": f.price_cents,
+    })?;
+    tags::set(conn, id, &f.tag_ids)
+}
+
+fn ensure_publisher(conn: &Connection, name: &str) -> Result<i64> {
+    conn.execute(
+        "INSERT INTO publishers (name) VALUES (?1) ON CONFLICT DO NOTHING",
+        [name],
+    )?;
+    Ok(
+        conn.query_row("SELECT id FROM publishers WHERE name = ?1", [name], |r| {
+            r.get(0)
+        })?,
+    )
+}
+
+/// The end of the "shared code" message. The UI looks for it to offer "save anyway".
+const SHARED_CODE: &str = "already uses this code";
+
+/// Refuse a code another product has, unless this product already had it.
+fn check_not_shared(conn: &Connection, id: i64, code: &str) -> Result<()> {
+    let other: Option<String> = conn
         .query_row(
-            &format!(
-                "SELECT {COLUMNS} FROM products WHERE active = 1 AND (isbn = ?1 OR barcode = ?1) LIMIT 1"
-            ),
-            [code],
-            from_row,
+            "SELECT title FROM products
+              WHERE active = 1 AND id <> ?1 AND (isbn = ?2 OR barcode = ?2)
+                AND NOT EXISTS (SELECT 1 FROM products
+                                 WHERE id = ?1 AND (isbn = ?2 OR barcode = ?2))
+              LIMIT 1",
+            params![id, code],
+            |r| r.get(0),
         )
-        .optional()?)
+        .optional()?;
+    match other {
+        Some(title) => Err(Error::Invalid(format!("\"{title}\" {SHARED_CODE}"))),
+        None => Ok(()),
+    }
+}
+
+/// Active products with exactly this ISBN or barcode (scanner input). Usually one; variant
+/// covers and reprints can share a code, so the seller picks.
+pub fn find_by_code(conn: &Connection, code: &str) -> Result<Vec<Product>> {
+    let code = clean_code(code);
+    if code.is_empty() {
+        return Ok(vec![]);
+    }
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {COLUMNS} FROM {FROM}
+          WHERE p.active = 1 AND (p.isbn = ?1 OR p.barcode = ?1)
+          ORDER BY p.title COLLATE NOCASE, p.id"
+    ))?;
+    let rows = stmt.query_map([code], from_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 pub fn get(conn: &Connection, id: i64) -> Result<Product> {
     conn.query_row(
-        &format!("SELECT {COLUMNS} FROM products WHERE id = ?1"),
+        &format!("SELECT {COLUMNS} FROM {FROM} WHERE p.id = ?1"),
         [id],
         from_row,
     )
@@ -192,25 +334,66 @@ pub fn get(conn: &Connection, id: i64) -> Result<Product> {
     .ok_or(Error::NotFound)
 }
 
-/// Search active products by title, author, series, ISBN or barcode.
-/// An exact ISBN/barcode match (a scanner read) comes first.
-pub fn search(conn: &Connection, query: &str, limit: u32) -> Result<Vec<Product>> {
-    search_filtered(conn, query, &Filter::default(), limit)
+pub fn detail(conn: &Connection, id: i64) -> Result<Detail> {
+    let product = get(conn, id)?;
+    let contributors = contributors::for_product(conn, id)?;
+    let tag_ids = tags::for_product(conn, id)?;
+    Ok(conn.query_row(
+        "SELECT series_total, format, pages, release_date FROM products WHERE id = ?1",
+        [id],
+        |r| {
+            Ok(Detail {
+                product,
+                series_total: r.get(0)?,
+                format: r.get(1)?,
+                pages: r.get(2)?,
+                release_date: r.get(3)?,
+                contributors,
+                tag_ids,
+            })
+        },
+    )?)
 }
 
-/// Extra filters for the catalog, e.g. "every comic that costs 4.99".
+/// Extra filters for the catalog, e.g. "every Planeta comic that costs 11000".
 #[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
 pub struct Filter {
     pub kind: Option<Kind>,
     pub price_cents: Option<i64>,
+    pub publisher_id: Option<i64>,
+    pub series: Option<String>,
+    /// Products must have all of these tags.
+    pub tag_ids: Vec<i64>,
 }
 
-pub fn search_filtered(
+#[derive(Debug, Clone, Serialize)]
+pub struct Page {
+    pub items: Vec<Product>,
+    /// How many match in all, which can be more than `items`.
+    pub total: i64,
+}
+
+const MATCHES: &str = "p.active = 1
+    AND (:q = '' OR p.title LIKE :like ESCAPE '\\' OR p.authors LIKE :like ESCAPE '\\'
+         OR p.series LIKE :like ESCAPE '\\' OR p.isbn = :code OR p.barcode = :code)
+    AND (:kind IS NULL OR p.kind = :kind)
+    AND (:price IS NULL OR p.price_cents = :price)
+    AND (:publisher IS NULL OR p.publisher_id = :publisher)
+    AND (:series IS NULL OR p.series = :series COLLATE NOCASE)
+    AND NOT EXISTS (
+        SELECT 1 FROM json_each(:tags) wanted
+         WHERE NOT EXISTS (SELECT 1 FROM product_tags pt
+                            WHERE pt.product_id = p.id AND pt.tag_id = wanted.value))";
+
+/// Run `sql` with the parameters of `MATCHES` and collect one value per row.
+fn select_matches<T>(
     conn: &Connection,
+    sql: &str,
     query: &str,
     filter: &Filter,
-    limit: u32,
-) -> Result<Vec<Product>> {
+    row: impl FnMut(&Row) -> rusqlite::Result<T>,
+) -> Result<Vec<T>> {
     let q = query.trim();
     let like = format!(
         "%{}%",
@@ -218,52 +401,142 @@ pub fn search_filtered(
             .replace('%', "\\%")
             .replace('_', "\\_")
     );
-    let mut stmt = conn.prepare(&format!(
-        "SELECT {COLUMNS} FROM products
-          WHERE active = 1
-            AND (?1 = '' OR title LIKE ?2 ESCAPE '\\' OR authors LIKE ?2 ESCAPE '\\'
-                 OR series LIKE ?2 ESCAPE '\\' OR isbn = ?1 OR barcode = ?1)
-            AND (?4 IS NULL OR kind = ?4)
-            AND (?5 IS NULL OR price_cents = ?5)
-          ORDER BY (isbn = ?1 OR barcode = ?1) DESC, title COLLATE NOCASE, series, issue_number
-          LIMIT ?3"
-    ))?;
+    let tags = format!(
+        "[{}]",
+        filter
+            .tag_ids
+            .iter()
+            .map(i64::to_string)
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    let mut stmt = conn.prepare(sql)?;
     let rows = stmt.query_map(
-        params![
-            q,
-            like,
-            limit,
-            filter.kind.map(Kind::as_str),
-            filter.price_cents
-        ],
-        from_row,
+        named_params! {
+            ":q": q,
+            ":like": like,
+            ":code": clean_code(q),
+            ":kind": filter.kind.map(Kind::as_str),
+            ":price": filter.price_cents,
+            ":publisher": filter.publisher_id,
+            ":series": blank_to_none(&filter.series),
+            ":tags": tags,
+        },
+        row,
     )?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Search active products by title, author, series, ISBN or barcode, plus filters.
+/// An exact ISBN/barcode match (a scanner read) comes first, then by series and number,
+/// so volume 2 comes before volume 10.
+pub fn search(conn: &Connection, query: &str, filter: &Filter, limit: u32) -> Result<Page> {
+    let total = select_matches(
+        conn,
+        &format!("SELECT COUNT(*) FROM products p WHERE {MATCHES}"),
+        query,
+        filter,
+        |r| r.get(0),
+    )?[0];
+    let items = select_matches(
+        conn,
+        &format!(
+            "SELECT {COLUMNS} FROM {FROM} WHERE {MATCHES}
+              ORDER BY (p.isbn IS :code OR p.barcode IS :code) DESC,
+                       COALESCE(p.series, p.title) COLLATE NOCASE,
+                       CAST(COALESCE(p.issue_number, p.volume) AS INTEGER),
+                       p.title COLLATE NOCASE, p.id
+              LIMIT {limit}"
+        ),
+        query,
+        filter,
+        from_row,
+    )?;
+    Ok(Page { items, total })
+}
+
+/// The ids of every match, with no limit. Bulk changes use this so that "pick all" never
+/// leaves out products that didn't fit in the list on screen.
+pub fn matching_ids(conn: &Connection, query: &str, filter: &Filter) -> Result<Vec<i64>> {
+    select_matches(
+        conn,
+        &format!("SELECT p.id FROM products p WHERE {MATCHES} ORDER BY p.id"),
+        query,
+        filter,
+        |r| r.get(0),
+    )
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Publisher {
+    pub id: i64,
+    pub name: String,
+}
+
+/// Values the filters and the edit form offer.
+#[derive(Debug, Clone, Serialize)]
+pub struct Options {
+    pub publishers: Vec<Publisher>,
+    pub series: Vec<String>,
+    pub tag_groups: Vec<tags::TagGroup>,
+}
+
+pub fn options(conn: &Connection) -> Result<Options> {
+    let publishers = conn
+        .prepare("SELECT id, name FROM publishers ORDER BY name")?
+        .query_map([], |r| {
+            Ok(Publisher {
+                id: r.get(0)?,
+                name: r.get(1)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let series = conn
+        .prepare(
+            "SELECT MIN(series) FROM products WHERE active = 1 AND series IS NOT NULL
+              GROUP BY series COLLATE NOCASE ORDER BY series COLLATE NOCASE",
+        )?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(Options {
+        publishers,
+        series,
+        tag_groups: tags::list(conn)?,
+    })
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::db::contributors::Role;
     use crate::db::open_in_memory;
 
     pub(crate) fn comic(title: &str, issue: &str, price: i64, stock: i64) -> NewProduct {
         NewProduct {
-            kind: Kind::Comic,
-            isbn: None,
-            barcode: None,
-            title: title.into(),
-            authors: Some("Moore, Alan".into()),
-            series: Some(title.into()),
-            issue_number: Some(issue.into()),
-            price_cents: price,
+            fields: Fields {
+                kind: Kind::Comic,
+                title: title.into(),
+                contributors: vec![Contributor {
+                    name: "Alan Moore".into(),
+                    role: Role::Writer,
+                }],
+                series: Some(title.into()),
+                issue_number: Some(issue.into()),
+                price_cents: price,
+                ..Fields::default()
+            },
             initial_stock: stock,
         }
+    }
+
+    fn titles(page: &Page) -> Vec<&str> {
+        page.items.iter().map(|p| p.title.as_str()).collect()
     }
 
     #[test]
     fn creates_with_initial_stock_as_a_movement() {
         let conn = open_in_memory().unwrap();
-        let p = create(&conn, comic("Watchmen", "1", 499, 3)).unwrap();
+        let p = create(&conn, &comic("Watchmen", "1", 499, 3)).unwrap();
         assert_eq!(p.stock_qty, 3);
         let moves: i64 = conn
             .query_row(
@@ -279,92 +552,234 @@ pub(crate) mod tests {
     fn rejects_blank_title_and_negative_price() {
         let conn = open_in_memory().unwrap();
         assert!(matches!(
-            create(&conn, comic("  ", "1", 100, 0)),
+            create(&conn, &comic("  ", "1", 100, 0)),
             Err(Error::Invalid(_))
         ));
         assert!(matches!(
-            create(&conn, comic("X", "1", -1, 0)),
+            create(&conn, &comic("X", "1", -1, 0)),
             Err(Error::Invalid(_))
         ));
     }
 
     #[test]
-    fn duplicate_isbn_is_refused() {
+    fn shared_codes_need_permission_and_a_scan_finds_them_all() {
+        let conn = open_in_memory().unwrap();
+        let mut a = comic("Spider-Man #1", "1", 100, 0);
+        a.fields.barcode = Some("7503058808770".into());
+        create(&conn, &a).unwrap();
+        let mut b = comic("Spider-Man #1 Variant 2", "1", 100, 0);
+        b.fields.isbn = Some("7503058808770".into());
+        let err = create(&conn, &b).unwrap_err().to_string();
+        assert_eq!(err, format!("\"Spider-Man #1\" {SHARED_CODE}"));
+
+        b.fields.allow_shared_code = true;
+        let b_id = create(&conn, &b).unwrap().id;
+        assert_eq!(find_by_code(&conn, "7503058808770").unwrap().len(), 2);
+
+        // Editing it later doesn't ask again.
+        b.fields.allow_shared_code = false;
+        b.fields.price_cents = 200;
+        assert_eq!(update(&conn, b_id, &b.fields).unwrap().price_cents, 200);
+    }
+
+    #[test]
+    fn codes_ignore_hyphens_and_refuse_spreadsheet_damage() {
         let conn = open_in_memory().unwrap();
         let mut a = comic("A", "1", 100, 0);
-        a.isbn = Some("9781401245252".into());
-        let mut b = comic("B", "1", 100, 0);
-        b.isbn = Some("9781401245252".into());
-        create(&conn, a).unwrap();
-        assert!(matches!(create(&conn, b), Err(Error::Db(_))));
+        a.fields.isbn = Some(" 978-987-724-558-5 ".into());
+        assert_eq!(
+            create(&conn, &a).unwrap().isbn.as_deref(),
+            Some("9789877245585")
+        );
+        assert_eq!(find_by_code(&conn, "9789877245585").unwrap().len(), 1);
+        assert_eq!(find_by_code(&conn, "978-987-724-558-5").unwrap().len(), 1);
+        assert!(find_by_code(&conn, " ").unwrap().is_empty());
+        // Store codes that aren't numbers keep their hyphens.
+        assert_eq!(clean_code(" AB-12 "), "AB-12");
+        // This one has a valid check digit and is still damaged.
+        a.fields.isbn = Some("9789500000000".into());
+        assert!(matches!(create(&conn, &a), Err(Error::Invalid(_))));
     }
 
     #[test]
     fn search_finds_by_text_and_puts_exact_code_first() {
         let conn = open_in_memory().unwrap();
-        create(&conn, comic("Saga", "1", 399, 1)).unwrap();
+        let all = Filter::default();
+        create(&conn, &comic("Saga", "1", 399, 1)).unwrap();
         let mut b = comic("Saga Deluxe", "1", 4999, 1);
-        b.barcode = Some("12345".into());
-        create(&conn, b).unwrap();
-        create(&conn, comic("Sandman", "1", 299, 1)).unwrap();
+        b.fields.barcode = Some("12345".into());
+        create(&conn, &b).unwrap();
+        create(&conn, &comic("Sandman", "1", 299, 1)).unwrap();
 
-        let hits = search(&conn, "saga", 50).unwrap();
-        assert_eq!(hits.len(), 2);
-        let hits = search(&conn, "12345", 50).unwrap();
-        assert_eq!(hits[0].title, "Saga Deluxe");
-        assert_eq!(search(&conn, "", 50).unwrap().len(), 3);
-        assert!(search(&conn, "100%", 50).unwrap().is_empty());
+        assert_eq!(search(&conn, "saga", &all, 50).unwrap().total, 2);
+        let hits = search(&conn, "12345", &all, 50).unwrap();
+        assert_eq!(titles(&hits), ["Saga Deluxe"]);
+        assert_eq!(search(&conn, "", &all, 50).unwrap().total, 3);
+        assert_eq!(search(&conn, "100%", &all, 50).unwrap().total, 0);
     }
 
     #[test]
-    fn update_edits_fields_and_keeps_stock() {
+    fn volumes_sort_as_numbers_and_the_limit_keeps_the_real_total() {
         let conn = open_in_memory().unwrap();
-        let p = create(&conn, comic("Saga", "1", 399, 4)).unwrap();
-        let u = update(
-            &conn,
-            p.id,
-            ProductUpdate {
-                kind: Kind::Comic,
-                isbn: None,
-                barcode: Some("777".into()),
-                title: "Saga Vol. 1".into(),
-                authors: None,
-                series: Some("Saga".into()),
-                issue_number: Some("1".into()),
-                price_cents: 1299,
-            },
-        )
-        .unwrap();
+        for n in ["10", "2", "1"] {
+            let mut p = comic(&format!("Akira Vol. {n}"), "", 100, 0);
+            p.fields.series = Some("Akira".into());
+            p.fields.volume = Some(n.into());
+            create(&conn, &p).unwrap();
+        }
+        let all = Filter::default();
+        let page = search(&conn, "", &all, 2).unwrap();
+        assert_eq!(titles(&page), ["Akira Vol. 1", "Akira Vol. 2"]);
+        assert_eq!(page.total, 3);
+        assert_eq!(matching_ids(&conn, "", &all).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn update_replaces_every_field_and_keeps_stock() {
+        let conn = open_in_memory().unwrap();
+        let p = create(&conn, &comic("Saga", "1", 399, 4)).unwrap();
+        let tag = tags::ensure(&conn, "genre", "Sci-fi").unwrap();
+        let fields = Fields {
+            kind: Kind::Comic,
+            title: "Saga Vol. 1".into(),
+            barcode: Some("777".into()),
+            contributors: vec![
+                Contributor {
+                    name: "Fiona Staples".into(),
+                    role: Role::Artist,
+                },
+                Contributor {
+                    name: "Fiona Staples".into(),
+                    role: Role::Cover,
+                },
+                Contributor {
+                    name: " ".into(),
+                    role: Role::Writer,
+                },
+            ],
+            publisher: Some("Image".into()),
+            volume: Some("1".into()),
+            edition: Some("Deluxe".into()),
+            pages: Some(160),
+            release_date: Some("2027-03-01".into()),
+            is_preorder: true,
+            price_cents: 1299,
+            tag_ids: vec![tag, tag],
+            ..Fields::default()
+        };
+        update(&conn, p.id, &fields).unwrap();
+        let d = detail(&conn, p.id).unwrap();
+        assert_eq!((d.product.price_cents, d.product.stock_qty), (1299, 4));
+        assert_eq!(d.product.publisher.as_deref(), Some("Image"));
+        assert_eq!(d.product.authors.as_deref(), Some("Fiona Staples"));
+        assert_eq!(d.product.series, None);
+        assert_eq!(d.contributors, fields.contributors[..2]);
+        assert_eq!(d.tag_ids, [tag]);
+        assert!(d.product.is_preorder);
+        assert_eq!(d.release_date.as_deref(), Some("2027-03-01"));
+        assert!(matches!(update(&conn, 99, &fields), Err(Error::NotFound)));
+    }
+
+    #[test]
+    fn a_refused_edit_changes_nothing() {
+        let conn = open_in_memory().unwrap();
+        let p = create(&conn, &comic("Saga", "1", 399, 0)).unwrap();
+        for (date, pages) in [
+            (Some("01/03/2027"), None),
+            (Some("2027-02-30"), None),
+            (None, Some(0)),
+        ] {
+            let bad = Fields {
+                title: "X".into(),
+                release_date: date.map(Into::into),
+                pages,
+                ..Fields::default()
+            };
+            assert!(matches!(update(&conn, p.id, &bad), Err(Error::Invalid(_))));
+        }
+        // An unknown tag fails at the very end, after the product row was written.
+        let bad = Fields {
+            title: "X".into(),
+            tag_ids: vec![999],
+            ..Fields::default()
+        };
+        assert!(update(&conn, p.id, &bad).is_err());
+        let d = detail(&conn, p.id).unwrap();
+        assert_eq!(d.product.title, "Saga");
+        assert_eq!(d.contributors.len(), 1);
+    }
+
+    #[test]
+    fn filters_combine() {
+        let conn = open_in_memory().unwrap();
+        let dc = tags::ensure(&conn, "brand", "DC").unwrap();
+        let batman = tags::ensure(&conn, "character", "Batman").unwrap();
+        for (title, price, publisher, tag_ids) in [
+            ("Batman", 499, "Ovni", vec![dc, batman]),
+            ("Flash", 499, "Ovni", vec![dc]),
+            ("Akira", 599, "Planeta", vec![]),
+        ] {
+            let mut p = comic(title, "1", price, 0);
+            p.fields.publisher = Some(publisher.into());
+            p.fields.tag_ids = tag_ids;
+            create(&conn, &p).unwrap();
+        }
+        let o = options(&conn).unwrap();
+        assert_eq!(o.series, ["Akira", "Batman", "Flash"]);
+        let count = |f: Filter| search(&conn, "", &f, 50).unwrap().total;
+        let none = Filter::default;
         assert_eq!(
-            (u.title.as_str(), u.price_cents, u.stock_qty),
-            ("Saga Vol. 1", 1299, 4)
+            count(Filter {
+                kind: Some(Kind::Book),
+                ..none()
+            }),
+            0
         );
-        assert_eq!(find_by_code(&conn, "777").unwrap().unwrap().id, p.id);
-        assert!(find_by_code(&conn, "nope").unwrap().is_none());
-    }
-
-    #[test]
-    fn filter_by_kind_and_price() {
-        let conn = open_in_memory().unwrap();
-        create(&conn, comic("A", "1", 499, 0)).unwrap();
-        create(&conn, comic("B", "1", 499, 0)).unwrap();
-        create(&conn, comic("C", "1", 599, 0)).unwrap();
-        let f = Filter {
-            kind: Some(Kind::Comic),
-            price_cents: Some(499),
-        };
-        assert_eq!(search_filtered(&conn, "", &f, 50).unwrap().len(), 2);
-        let f = Filter {
-            kind: Some(Kind::Book),
-            price_cents: None,
-        };
-        assert!(search_filtered(&conn, "", &f, 50).unwrap().is_empty());
+        assert_eq!(
+            count(Filter {
+                price_cents: Some(499),
+                ..none()
+            }),
+            2
+        );
+        assert_eq!(
+            count(Filter {
+                publisher_id: Some(o.publishers[1].id),
+                ..none()
+            }),
+            1
+        );
+        assert_eq!(
+            count(Filter {
+                series: Some("akira".into()),
+                ..none()
+            }),
+            1
+        );
+        assert_eq!(
+            count(Filter {
+                tag_ids: vec![dc],
+                ..none()
+            }),
+            2
+        );
+        assert_eq!(
+            count(Filter {
+                tag_ids: vec![dc, batman],
+                ..none()
+            }),
+            1
+        );
     }
 
     #[test]
     fn price_update_is_recorded_in_history() {
         let conn = open_in_memory().unwrap();
-        let p = create(&conn, comic("Saga", "1", 399, 0)).unwrap();
+        let p = create(&conn, &comic("Saga", "1", 399, 0)).unwrap();
+        let logged: i64 = conn
+            .query_row("SELECT COUNT(*) FROM price_changes", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(logged, 0, "the first price is not a change");
         conn.execute(
             "UPDATE products SET price_cents = 450 WHERE id = ?1",
             [p.id],

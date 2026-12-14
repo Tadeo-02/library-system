@@ -27,7 +27,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
             commands::search_products,
-            commands::find_product_by_code,
+            commands::matching_product_ids,
+            commands::find_products_by_code,
+            commands::product_detail,
+            commands::product_options,
+            commands::create_tag,
             commands::create_product,
             commands::update_product,
             commands::adjust_stock,

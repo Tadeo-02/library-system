@@ -1,19 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { Product } from './api.ts';
 import { addToCart, setQty, shortLines, subtotal } from './cart.ts';
+import { testProduct } from './testing.ts';
 
-const p = (id: number, price: number, stock = 10): Product => ({
-	id,
-	kind: 'comic',
-	isbn: null,
-	barcode: null,
-	title: `P${id}`,
-	authors: null,
-	series: null,
-	issue_number: null,
-	price_cents: price,
-	stock_qty: stock
-});
+const p = (id: number, price: number, stock = 10) =>
+	testProduct({ id, title: `P${id}`, price_cents: price, stock_qty: stock });
 
 describe('cart', () => {
 	it('merges repeated products and totals', () => {

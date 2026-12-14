@@ -25,3 +25,7 @@ vite.config.ts.timestamp-*
 
 # Tests
 /coverage
+
+# Sample data collected from a store: local testing only, never published
+seed/*.json
+seed/*.jsonl

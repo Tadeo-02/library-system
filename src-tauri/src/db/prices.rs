@@ -157,9 +157,9 @@ mod tests {
     #[test]
     fn applies_to_all_selected_in_one_batch() {
         let conn = open_in_memory().unwrap();
-        let a = create(&conn, comic("A", "1", 499, 0)).unwrap();
-        let b = create(&conn, comic("B", "1", 499, 0)).unwrap();
-        let c = create(&conn, comic("C", "1", 999, 0)).unwrap();
+        let a = create(&conn, &comic("A", "1", 499, 0)).unwrap();
+        let b = create(&conn, &comic("B", "1", 499, 0)).unwrap();
+        let c = create(&conn, &comic("C", "1", 999, 0)).unwrap();
         let change = BulkChange {
             product_ids: vec![a.id, b.id],
             mode: Mode::Percent,
@@ -196,8 +196,8 @@ mod tests {
     #[test]
     fn nothing_changes_if_one_product_would_go_negative() {
         let conn = open_in_memory().unwrap();
-        let a = create(&conn, comic("A", "1", 500, 0)).unwrap();
-        let b = create(&conn, comic("B", "1", 100, 0)).unwrap();
+        let a = create(&conn, &comic("A", "1", 500, 0)).unwrap();
+        let b = create(&conn, &comic("B", "1", 100, 0)).unwrap();
         let change = BulkChange {
             product_ids: vec![a.id, b.id],
             mode: Mode::Amount,

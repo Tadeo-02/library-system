@@ -6,7 +6,7 @@ use rusqlite::Connection;
 use serde::Serialize;
 use tauri::State;
 
-use crate::db::{self, prices, products, sales, stock};
+use crate::db::{self, prices, products, sales, stock, tags};
 use crate::error::Result;
 
 pub struct Db(pub Mutex<Connection>);
@@ -36,32 +36,59 @@ pub fn app_info(db: State<Db>) -> Result<AppInfo> {
     })
 }
 
+/// Rows a list shows at most. More would be slow to draw on low-end PCs.
+const LIST_LIMIT: u32 = 200;
+
 #[tauri::command]
 pub fn search_products(
     db: State<Db>,
     query: String,
     filter: Option<products::Filter>,
-) -> Result<Vec<products::Product>> {
-    products::search_filtered(&db.conn(), &query, &filter.unwrap_or_default(), 500)
+) -> Result<products::Page> {
+    products::search(&db.conn(), &query, &filter.unwrap_or_default(), LIST_LIMIT)
 }
 
 #[tauri::command]
-pub fn find_product_by_code(db: State<Db>, code: String) -> Result<Option<products::Product>> {
+pub fn matching_product_ids(
+    db: State<Db>,
+    query: String,
+    filter: Option<products::Filter>,
+) -> Result<Vec<i64>> {
+    products::matching_ids(&db.conn(), &query, &filter.unwrap_or_default())
+}
+
+#[tauri::command]
+pub fn find_products_by_code(db: State<Db>, code: String) -> Result<Vec<products::Product>> {
     products::find_by_code(&db.conn(), &code)
 }
 
 #[tauri::command]
+pub fn product_detail(db: State<Db>, id: i64) -> Result<products::Detail> {
+    products::detail(&db.conn(), id)
+}
+
+#[tauri::command]
+pub fn product_options(db: State<Db>) -> Result<products::Options> {
+    products::options(&db.conn())
+}
+
+#[tauri::command]
+pub fn create_tag(db: State<Db>, group: String, name: String) -> Result<i64> {
+    tags::ensure(&db.conn(), &group, &name)
+}
+
+#[tauri::command]
 pub fn create_product(db: State<Db>, product: products::NewProduct) -> Result<products::Product> {
-    products::create(&db.conn(), product)
+    products::create(&db.conn(), &product)
 }
 
 #[tauri::command]
 pub fn update_product(
     db: State<Db>,
     id: i64,
-    product: products::ProductUpdate,
+    product: products::Fields,
 ) -> Result<products::Product> {
-    products::update(&db.conn(), id, product)
+    products::update(&db.conn(), id, &product)
 }
 
 #[tauri::command]

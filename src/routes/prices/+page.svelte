@@ -1,13 +1,24 @@
 <script lang="ts">
 	import { SvelteSet } from 'svelte/reactivity';
-	import { api, type Kind, type PreviewLine, type PriceMode, type Product } from '#lib/api.ts';
+	import {
+		api,
+		type PreviewLine,
+		type PriceMode,
+		type Product,
+		type ProductOptions
+	} from '#lib/api.ts';
 	import { formatCents, parseCents, parsePercentBp, parseSignedCents } from '#lib/money.ts';
+	import { noFilters, seriesLabel, toFilter } from '#lib/product.ts';
+	import ProductFilters from '#lib/ProductFilters.svelte';
+	import ProductName from '#lib/ProductName.svelte';
 
-	// Find: text, kind and "same price" filters.
-	let query = $state('');
-	let kind = $state<Kind | ''>('');
+	// Find: text, publisher, series, tags and "same price".
+	let choice = $state(noFilters());
+	let options = $state<ProductOptions | null>(null);
 	let samePrice = $state('');
 	let rows = $state<Product[]>([]);
+	// Every match, also the ones past the end of the list: "pick all" must not miss any.
+	let matchIds = $state.raw<number[]>([]);
 	const picked = new SvelteSet<number>();
 
 	// Change.
@@ -19,14 +30,23 @@
 	let error = $state('');
 	let notice = $state('');
 
+	let latest = 0;
 	async function load() {
+		const request = ++latest;
 		const price = samePrice.trim() ? parseCents(samePrice) : null;
 		if (samePrice.trim() && price === null) {
 			error = 'Price filter is not a valid amount';
 			return;
 		}
 		try {
-			rows = await api.searchProducts(query, { kind: kind || null, price_cents: price });
+			const filter = { ...toFilter(choice), price_cents: price };
+			const [page, ids] = await Promise.all([
+				api.searchProducts(choice.query, filter),
+				api.matchingProductIds(choice.query, filter)
+			]);
+			if (request !== latest) return; // a newer search is on its way
+			rows = page.items;
+			matchIds = ids;
 			error = '';
 		} catch (e) {
 			error = String(e);
@@ -34,11 +54,13 @@
 	}
 
 	$effect(() => {
-		void query;
-		void kind;
-		void samePrice;
 		load();
 	});
+
+	api.productOptions().then(
+		(o) => (options = o),
+		(e) => (error = String(e))
+	);
 
 	// Any change to the selection or the change makes the preview stale.
 	$effect(() => {
@@ -49,7 +71,7 @@
 		preview = [];
 	});
 
-	const allPicked = $derived(rows.length > 0 && rows.every((r) => picked.has(r.id)));
+	const allPicked = $derived(matchIds.length > 0 && matchIds.every((id) => picked.has(id)));
 
 	function toggle(id: number) {
 		if (picked.has(id)) picked.delete(id);
@@ -58,9 +80,9 @@
 
 	function toggleAll() {
 		const unpick = allPicked;
-		for (const r of rows) {
-			if (unpick) picked.delete(r.id);
-			else picked.add(r.id);
+		for (const id of matchIds) {
+			if (unpick) picked.delete(id);
+			else picked.add(id);
 		}
 	}
 
@@ -111,21 +133,25 @@
 	<section class="list">
 		<h1>Bulk prices</h1>
 		<p class="muted intro">
-			Pick products (e.g. every comic at the same price), then set a new price, add or take off an
-			amount, or raise or lower by a percentage.
+			Pick products (e.g. every comic at the same price, or a whole publisher line), then set a new
+			price, add or take off an amount, or raise or lower by a percentage.
 		</p>
-		<div class="row filters">
-			<input type="search" bind:value={query} placeholder="Search" aria-label="Search products" />
-			<select bind:value={kind} aria-label="Kind">
-				<option value="">All kinds</option>
-				<option value="book">Books</option>
-				<option value="comic">Comics</option>
-				<option value="other">Other</option>
-			</select>
+		<ProductFilters bind:choice {options}>
 			<label class="same">
 				<span class="label">Price is</span>
 				<input class="num" bind:value={samePrice} placeholder="any" />
 			</label>
+		</ProductFilters>
+		<div class="count">
+			<button class="secondary small" disabled={!matchIds.length} onclick={toggleAll}>
+				{allPicked ? 'Unpick' : 'Pick'} all {matchIds.length}
+			</button>
+			<span class="muted" role="status">
+				{matchIds.length}
+				{matchIds.length === 1 ? 'match' : 'matches'}{matchIds.length > rows.length
+					? `, first ${rows.length} shown`
+					: ''}
+			</span>
 		</div>
 
 		<table>
@@ -136,7 +162,7 @@
 							type="checkbox"
 							checked={allPicked}
 							onchange={toggleAll}
-							aria-label="Pick all shown"
+							aria-label="Pick all {matchIds.length} matches"
 						/>
 					</th>
 					<th>Title</th><th>Series #</th><th class="num">Price</th>
@@ -154,8 +180,8 @@
 								aria-label="Pick {p.title}"
 							/>
 						</td>
-						<td><span class="kind {p.kind}">{p.kind}</span>{p.title}</td>
-						<td>{p.series ?? ''} {p.issue_number ?? ''}</td>
+						<td><ProductName product={p} /></td>
+						<td>{seriesLabel(p)}</td>
 						<td class="num">{formatCents(p.price_cents)}</td>
 					</tr>
 				{:else}
@@ -248,12 +274,11 @@
 		margin: 0 0 10px;
 		max-width: 70ch;
 	}
-	.filters {
-		margin-bottom: 10px;
-	}
-	.filters input[type='search'] {
-		flex: 1;
-		min-width: 180px;
+	.count {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		margin: 0 0 4px;
 	}
 	.same {
 		display: flex;
