@@ -24,9 +24,11 @@ pub fn run() {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let file = dir.join("library.db");
+            let backups = commands::BackupState::new(dir);
+            backups.run_before_upgrade();
             let conn = db::open(&file)?;
             app.manage(commands::Db(Mutex::new(conn)));
-            app.manage(commands::BackupState::new(dir));
+            app.manage(backups);
             // In the background, so a slow disk or USB drive doesn't delay the window.
             let handle = app.handle().clone();
             std::thread::spawn(move || {

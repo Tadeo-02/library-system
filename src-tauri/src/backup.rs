@@ -155,8 +155,9 @@ impl Backups {
                 r.get(0)
             })?;
         // Backups made in the same second are numbered after the newest one, never reusing a
-        // name that was just dropped.
-        let last = list_dir(&dir, false)?
+        // name that was just dropped, or one that only the second folder has.
+        let last = self
+            .list()?
             .iter()
             .filter(|i| i.name.starts_with(&format!("library-{stamp}")))
             .map(number)
@@ -224,6 +225,20 @@ impl Backups {
             return Ok(None);
         }
         self.create(conn).map(Some)
+    }
+
+    /// A backup of the database as it was, before this version of the app changes its schema.
+    /// `None` when there is nothing to change.
+    pub fn create_before_upgrade(&self) -> Result<Option<Made>> {
+        if !self.database().exists() {
+            return Ok(None);
+        }
+        let conn = Connection::open(self.database())?;
+        let version = db::schema_version(&conn)?;
+        if version == 0 || version >= db::latest_schema_version() {
+            return Ok(None);
+        }
+        self.create(&conn).map(Some)
     }
 
     /// Put a backup in place of the current data. The current data is backed up first.
@@ -536,6 +551,19 @@ mod tests {
     }
 
     #[test]
+    fn backs_up_before_the_schema_changes() {
+        let (_dir, b, conn) = setup();
+        add(&conn, "Saga");
+        assert!(b.create_before_upgrade().unwrap().is_none());
+        let old = db::latest_schema_version() - 1;
+        conn.pragma_update(None, "user_version", old).unwrap();
+        let made = b.create_before_upgrade().unwrap().unwrap();
+        let copy = Connection::open(b.dir().join(made.name)).unwrap();
+        assert_eq!(db::schema_version(&copy).unwrap(), old);
+        assert_eq!(titles(&copy), ["Saga"]);
+    }
+
+    #[test]
     fn automatic_backups_are_hours_apart() {
         let (_dir, b, conn) = setup();
         fake(&b.dir(), 1);
@@ -619,10 +647,11 @@ mod tests {
         fs::remove_file(b.dir().join(&made.name)).unwrap();
         add(&conn, "Akira");
         assert!(b.list().unwrap()[0].in_extra);
+        let safety = b.restore(&mut conn, &made.name, true).unwrap();
+        assert_eq!(titles(&conn), ["Saga"]);
+        assert_ne!(safety.name, made.name); // the drive still has the one restored
         let last = b.settings().extra_at;
         assert!(last.is_some());
-        b.restore(&mut conn, &made.name, true).unwrap();
-        assert_eq!(titles(&conn), ["Saga"]);
 
         // Unplugged: the backup is still made, with a warning.
         fs::remove_dir_all(&usb).unwrap();
