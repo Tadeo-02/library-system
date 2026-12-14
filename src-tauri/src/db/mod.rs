@@ -1,19 +1,24 @@
 //! SQLite access. Every function takes a `&Connection` so tests can use an
 //! in-memory database.
 
+pub mod contributors;
 pub mod prices;
 pub mod products;
 pub mod sales;
 pub mod stock;
+pub mod tags;
 
 use rusqlite::Connection;
 use std::path::Path;
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 
 /// Ordered schema migrations. The database's `user_version` is the number
 /// applied so far. Only ever append to this list.
-const MIGRATIONS: &[&str] = &[include_str!("../../migrations/0001_init.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../../migrations/0001_init.sql"),
+    include_str!("../../migrations/0002_comic_catalog.sql"),
+];
 
 /// Open (or create) the database file and bring its schema up to date.
 pub fn open(path: &Path) -> Result<Connection> {
@@ -34,19 +39,34 @@ pub fn open_in_memory() -> Result<Connection> {
 }
 
 fn prepare(conn: &Connection) -> Result<()> {
+    migrate(conn, MIGRATIONS.len())?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
-    migrate(conn)
+    Ok(())
 }
 
 pub fn schema_version(conn: &Connection) -> Result<i64> {
     Ok(conn.pragma_query_value(None, "user_version", |r| r.get(0))?)
 }
 
-fn migrate(conn: &Connection) -> Result<()> {
+/// Apply migrations up to `target`. Each one runs in its own transaction, so a failed
+/// migration leaves the database as it was.
+fn migrate(conn: &Connection, target: usize) -> Result<()> {
     let current = usize::try_from(schema_version(conn)?).unwrap_or(0);
-    for (i, sql) in MIGRATIONS.iter().enumerate().skip(current) {
+    if current >= target {
+        return Ok(());
+    }
+    // Rebuilding a table other tables point to needs foreign keys off. This can't be changed
+    // inside a transaction. `foreign_key_check` below does the checking instead.
+    conn.pragma_update(None, "foreign_keys", "OFF")?;
+    for (i, sql) in MIGRATIONS.iter().enumerate().take(target).skip(current) {
         let tx = conn.unchecked_transaction()?;
         tx.execute_batch(sql)?;
+        if tx.prepare("PRAGMA foreign_key_check")?.exists([])? {
+            return Err(Error::Invalid(format!(
+                "migration {} would break links between records",
+                i + 1
+            )));
+        }
         tx.pragma_update(None, "user_version", (i + 1) as i64)?;
         tx.commit()?;
     }
@@ -61,7 +81,7 @@ mod tests {
     fn migrates_to_latest_and_is_idempotent() {
         let conn = open_in_memory().unwrap();
         assert_eq!(schema_version(&conn).unwrap(), MIGRATIONS.len() as i64);
-        migrate(&conn).unwrap();
+        migrate(&conn, MIGRATIONS.len()).unwrap();
         assert_eq!(schema_version(&conn).unwrap(), MIGRATIONS.len() as i64);
     }
 
@@ -75,5 +95,53 @@ mod tests {
         assert_eq!(schema_version(&conn).unwrap(), MIGRATIONS.len() as i64);
         drop(conn);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn comic_catalog_migration_keeps_existing_data() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn, 1).unwrap();
+        conn.execute_batch(
+            "INSERT INTO products (id, kind, isbn, barcode, title, authors, price_cents, min_stock)
+                  VALUES (7, 'comic', '978-1-60706-601-9', 'AB-12', 'Saga', 'Vaughan; Staples', 399, 2);
+             INSERT INTO stock_movements (product_id, qty_delta, reason) VALUES (7, 5, 'initial');
+             INSERT INTO sales (id, payment_method, subtotal_cents, total_cents)
+                  VALUES (1, 'cash', 399, 399);
+             INSERT INTO sale_items (sale_id, product_id, title, qty, unit_price_cents, line_total_cents)
+                  VALUES (1, 7, 'Saga', 1, 399, 399);
+             UPDATE products SET price_cents = 450 WHERE id = 7;",
+        )
+        .unwrap();
+
+        prepare(&conn).unwrap();
+
+        let p = products::get(&conn, 7).unwrap();
+        assert_eq!((p.stock_qty, p.price_cents), (5, 450));
+        assert_eq!(p.authors.as_deref(), Some("Vaughan; Staples"));
+        assert_eq!(p.isbn.as_deref(), Some("9781607066019"));
+        assert_eq!(p.barcode.as_deref(), Some("AB-12"));
+        // Both triggers still work after the rebuild.
+        conn.execute_batch(
+            "INSERT INTO stock_movements (product_id, qty_delta, reason) VALUES (7, -1, 'loss');
+             UPDATE products SET price_cents = 500 WHERE id = 7;",
+        )
+        .unwrap();
+        assert_eq!(products::get(&conn, 7).unwrap().stock_qty, 4);
+        let changes: i64 = conn
+            .query_row("SELECT COUNT(*) FROM price_changes", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(changes, 2);
+        // Foreign keys are enforced again, and still point at the rebuilt table.
+        assert!(
+            conn.execute("DELETE FROM products WHERE id = 7", [])
+                .is_err()
+        );
+        assert!(
+            conn.execute(
+                "INSERT INTO stock_movements (product_id, qty_delta, reason) VALUES (99, 1, 'initial')",
+                []
+            )
+            .is_err()
+        );
     }
 }

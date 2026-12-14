@@ -213,8 +213,8 @@ mod tests {
     #[test]
     fn sale_records_totals_and_takes_stock() {
         let conn = open_in_memory().unwrap();
-        let a = create_product(&conn, comic("A", "1", 499, 5)).unwrap();
-        let b = create_product(&conn, comic("B", "1", 1000, 1)).unwrap();
+        let a = create_product(&conn, &comic("A", "1", 499, 5)).unwrap();
+        let b = create_product(&conn, &comic("B", "1", 1000, 1)).unwrap();
         let s = create(&conn, sale(&[(a.id, 2), (b.id, 1)], 98)).unwrap();
         assert_eq!(
             (s.subtotal_cents, s.discount_cents, s.total_cents),
@@ -232,8 +232,8 @@ mod tests {
     #[test]
     fn short_stock_saves_nothing() {
         let conn = open_in_memory().unwrap();
-        let a = create_product(&conn, comic("A", "1", 499, 5)).unwrap();
-        let b = create_product(&conn, comic("B", "1", 1000, 1)).unwrap();
+        let a = create_product(&conn, &comic("A", "1", 499, 5)).unwrap();
+        let b = create_product(&conn, &comic("B", "1", 1000, 1)).unwrap();
         assert!(create(&conn, sale(&[(a.id, 1), (b.id, 2)], 0)).is_err());
         // Same product split over two lines still counts together.
         assert!(create(&conn, sale(&[(b.id, 1), (b.id, 1)], 0)).is_err());
@@ -247,7 +247,7 @@ mod tests {
     #[test]
     fn rejects_bad_input() {
         let conn = open_in_memory().unwrap();
-        let a = create_product(&conn, comic("A", "1", 499, 5)).unwrap();
+        let a = create_product(&conn, &comic("A", "1", 499, 5)).unwrap();
         assert!(create(&conn, sale(&[], 0)).is_err());
         assert!(create(&conn, sale(&[(a.id, 0)], 0)).is_err());
         assert!(create(&conn, sale(&[(a.id, 1)], 500)).is_err());
@@ -257,7 +257,7 @@ mod tests {
     #[test]
     fn void_returns_stock_once() {
         let conn = open_in_memory().unwrap();
-        let a = create_product(&conn, comic("A", "1", 499, 5)).unwrap();
+        let a = create_product(&conn, &comic("A", "1", 499, 5)).unwrap();
         let s = create(&conn, sale(&[(a.id, 3)], 0)).unwrap();
         assert_eq!(void(&conn, s.id).unwrap().status, "voided");
         assert_eq!(get_product(&conn, a.id).unwrap().stock_qty, 5);

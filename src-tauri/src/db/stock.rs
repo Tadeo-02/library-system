@@ -104,7 +104,7 @@ mod tests {
     #[test]
     fn purchase_and_loss_change_stock_and_log_movements() {
         let conn = open_in_memory().unwrap();
-        let p = create(&conn, comic("Saga", "1", 399, 2)).unwrap();
+        let p = create(&conn, &comic("Saga", "1", 399, 2)).unwrap();
         assert_eq!(
             adjust(&conn, p.id, 10, Reason::Purchase, None)
                 .unwrap()
@@ -125,7 +125,7 @@ mod tests {
     #[test]
     fn refuses_wrong_sign_zero_and_negative_stock() {
         let conn = open_in_memory().unwrap();
-        let p = create(&conn, comic("Saga", "1", 399, 2)).unwrap();
+        let p = create(&conn, &comic("Saga", "1", 399, 2)).unwrap();
         assert!(adjust(&conn, p.id, 0, Reason::Adjustment, None).is_err());
         assert!(adjust(&conn, p.id, -1, Reason::Purchase, None).is_err());
         assert!(adjust(&conn, p.id, 1, Reason::Loss, None).is_err());

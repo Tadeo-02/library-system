@@ -78,4 +78,7 @@ The database is created on first start at `~/.local/share/com.tadeo.librarysyste
 - Money is integer cents, never floats.
 - Stock only changes through `stock_movements` rows; a trigger keeps `products.stock_qty` in sync.
 - Price changes are kept in `price_changes`; bulk edits share a `price_change_batches` row.
+- ISBNs and barcodes can be shared (variant covers, reprints). Saving a shared code needs a second click, and a
+  scan that finds several products lets the seller pick.
+- `products.authors` is display text, written from `product_contributors`. Change the contributors instead.
 - Migrations are append-only: never edit one that has shipped, add a new file.
