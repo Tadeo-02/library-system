@@ -1,8 +1,23 @@
 // The shortcuts: app menu and desktop on Linux, Start Menu on Windows.
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	chmodSync,
+	copyFileSync,
+	existsSync,
+	mkdirSync,
+	rmSync,
+	utimesSync,
+	writeFileSync
+} from 'node:fs';
 import path from 'node:path';
-import { desktopIcon, iconTargets, installedBinary, isWindows, menuEntry } from './config.js';
+import {
+	desktopIcon,
+	iconTargets,
+	iconThemeDir,
+	installedBinary,
+	isWindows,
+	menuEntry
+} from './config.js';
 
 /** Quotes one argument for a .desktop Exec line. */
 export function desktopArg(value) {
@@ -33,6 +48,9 @@ function installLinux() {
 		mkdirSync(path.dirname(target), { recursive: true });
 		copyFileSync(source, target);
 	}
+	// A newer folder date makes desktops skip an old icon cache that doesn't list our icon.
+	const now = new Date();
+	utimesSync(iconThemeDir, now, now);
 	mkdirSync(path.dirname(menuEntry), { recursive: true });
 	writeFileSync(menuEntry, desktopEntry(installedBinary));
 	// Optional helpers: the shortcut also works where these are missing.

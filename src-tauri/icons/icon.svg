@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 32 32">
+	<title>Library System</title>
+	<!-- Books on a shelf. Drawn on a 32 px grid with even coordinates, so edges stay sharp at 16 and 32 px. -->
+	<path fill="#ffd400" d="M0 0h32v32H0z" />
+	<!-- shelf -->
+	<path fill="#141414" d="M2 26h28v4H2z" />
+	<!-- tall book, with two bands on its spine -->
+	<path fill="#141414" d="M4 4h6v20H4z" />
+	<path fill="#ffd400" d="M4 8h6v2H4zM4 18h6v2H4z" />
+	<!-- comic, with a label -->
+	<path fill="#0072b0" d="M12 6h6v18h-6z" />
+	<path fill="#fff" d="M14 10h2v6h-2z" />
+	<!-- book leaning on the others -->
+	<path fill="#141414" d="M18.6 7.6 24 6l5 16.6-5 1.4h-.5z" />
+</svg>
