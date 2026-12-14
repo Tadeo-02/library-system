@@ -1,11 +1,14 @@
 //! Tauri commands: the only way the UI reaches the database.
 
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use rusqlite::Connection;
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, State};
+use tauri_plugin_dialog::DialogExt;
 
+use crate::backup::{Backups, Item, Made, Settings};
 use crate::db::{self, prices, products, sales, stock, tags};
 use crate::error::Result;
 
@@ -133,4 +136,106 @@ pub fn void_sale(db: State<Db>, id: i64) -> Result<sales::Sale> {
 #[tauri::command]
 pub fn sales_for_day(db: State<Db>, day: String) -> Result<Vec<sales::Sale>> {
     sales::list_for_day(&db.conn(), &day)
+}
+
+/// Backups, one at a time.
+pub struct BackupState(Mutex<BackupInner>);
+
+struct BackupInner {
+    backups: Backups,
+    /// What went wrong with the last automatic backup, for the Backups screen.
+    daily_error: Option<String>,
+}
+
+impl BackupState {
+    pub fn new(data_dir: PathBuf) -> Self {
+        Self(Mutex::new(BackupInner {
+            backups: Backups::new(data_dir),
+            daily_error: None,
+        }))
+    }
+
+    fn lock(&self) -> MutexGuard<'_, BackupInner> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The automatic backup. Uses its own connection, so selling doesn't wait for it.
+    pub fn run_daily(&self, database: &Path) {
+        let mut inner = self.lock();
+        let made = Connection::open(database)
+            .map_err(Into::into)
+            .and_then(|conn| inner.backups.create_daily(&conn));
+        inner.daily_error = match made {
+            Ok(made) => made.and_then(|m| m.extra_error),
+            Err(e) => Some(e.to_string()),
+        };
+        if let Some(e) = &inner.daily_error {
+            log::error!("daily backup: {e}");
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct BackupStatus {
+    dir: PathBuf,
+    settings: Settings,
+    items: Vec<Item>,
+    daily_error: Option<String>,
+}
+
+// `(async)` runs these off the main thread: a slow drive must not freeze the window.
+
+#[tauri::command(async)]
+pub fn backup_status(state: State<BackupState>) -> Result<BackupStatus> {
+    let inner = state.lock();
+    Ok(BackupStatus {
+        dir: inner.backups.dir(),
+        settings: inner.backups.settings(),
+        items: inner.backups.list()?,
+        daily_error: inner.daily_error.clone(),
+    })
+}
+
+#[tauri::command(async)]
+pub fn create_backup(state: State<BackupState>, db: State<Db>) -> Result<Made> {
+    let mut inner = state.lock();
+    let made = inner.backups.create(&db.conn())?;
+    inner.daily_error = None;
+    Ok(made)
+}
+
+#[tauri::command(async)]
+pub fn restore_backup(
+    state: State<BackupState>,
+    db: State<Db>,
+    name: String,
+    in_extra: bool,
+) -> Result<Made> {
+    state
+        .lock()
+        .backups
+        .restore(&mut db.conn(), &name, in_extra)
+}
+
+#[tauri::command(async)]
+pub fn set_backup_keep(state: State<BackupState>, keep: usize) -> Result<()> {
+    state.lock().backups.set_keep(keep)
+}
+
+/// Ask for the second folder. `false` when the person closes the dialog.
+#[tauri::command(async)]
+pub fn pick_backup_folder(app: AppHandle, state: State<BackupState>) -> Result<bool> {
+    let Some(picked) = app.dialog().file().blocking_pick_folder() else {
+        return Ok(false);
+    };
+    let dir = picked
+        .into_path()
+        .map_err(|e| crate::error::Error::Invalid(e.to_string()))?;
+    state.lock().backups.set_extra_dir(Some(dir))?;
+    Ok(true)
+}
+
+#[tauri::command(async)]
+pub fn clear_backup_folder(state: State<BackupState>) -> Result<()> {
+    state.lock().backups.set_extra_dir(None)
 }

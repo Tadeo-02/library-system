@@ -152,6 +152,30 @@ export interface AppInfo {
 	product_count: number;
 }
 
+export interface Backup {
+	name: string;
+	/** UTC, "YYYY-MM-DD HH:MM:SS" */
+	created_at: string;
+	size: number;
+	/** Only in the second folder, not in the app's own one. */
+	in_extra: boolean;
+}
+
+export interface BackupStatus {
+	dir: string;
+	settings: { extra_dir: string | null; keep: number };
+	/** Newest first. */
+	items: Backup[];
+	/** What went wrong with today's automatic backup. */
+	daily_error: string | null;
+}
+
+export interface BackupMade {
+	name: string;
+	/** The backup was made, but copying it to the second folder failed. */
+	extra_error: string | null;
+}
+
 export const api = {
 	appInfo: () => invoke<AppInfo>('app_info'),
 	searchProducts: (query: string, filter?: Filter) =>
@@ -180,7 +204,16 @@ export const api = {
 		note?: string;
 	}) => invoke<Sale>('create_sale', { sale }),
 	voidSale: (id: number) => invoke<Sale>('void_sale', { id }),
-	salesForDay: (day: string) => invoke<Sale[]>('sales_for_day', { day })
+	salesForDay: (day: string) => invoke<Sale[]>('sales_for_day', { day }),
+	backupStatus: () => invoke<BackupStatus>('backup_status'),
+	createBackup: () => invoke<BackupMade>('create_backup'),
+	/** Backs up the current data first, and returns that backup. */
+	restoreBackup: (b: Backup) =>
+		invoke<BackupMade>('restore_backup', { name: b.name, inExtra: b.in_extra }),
+	setBackupKeep: (keep: number) => invoke<void>('set_backup_keep', { keep }),
+	/** Opens a folder dialog. False when it is closed without picking one. */
+	pickBackupFolder: () => invoke<boolean>('pick_backup_folder'),
+	clearBackupFolder: () => invoke<void>('clear_backup_folder')
 };
 
 /** True when a save was refused only because another product has the same code. */

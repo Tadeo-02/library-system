@@ -3,12 +3,12 @@
 Desktop point of sale and inventory for bookstores and comic book shops:
 catalog, stock, prices and sales. Built to run well on low-end PCs.
 
-> Status: step 2 (core MVP): sale screen, catalog with stock, bulk price change, daily sales.
+> Status: sale screen, catalog with stock, bulk price change, daily sales, backups.
 > See the plan in Trailhead, project "Library-Manager".
 
 ## Keys
 
-`F1` Sale · `F2` Catalog · `F3` Bulk prices · `F4` Sales · `F12` Complete sale. A barcode scanner works as
+`F1` Sale · `F2` Catalog · `F3` Bulk prices · `F4` Sales · `F5` Backups · `F12` Complete sale. A barcode scanner works as
 keyboard input in the Sale screen: scan, and the item goes in the cart.
 
 ## Stack
@@ -75,9 +75,18 @@ The installed app uses the same database as `npm run app`. The Windows part has 
 - **GNOME** (Fedora, CachyOS) shows icons on the desktop only with an extension such as Desktop Icons NG. The app
   menu entry always works. If the desktop icon doesn't start, right-click it and choose _Allow Launching_.
 - `npm run update` gets the newest version: it pulls `main`, installs packages, backs up the database to `backups/`
-  in the data folder (the last 5 are kept), rebuilds and refreshes the shortcut. It needs the app closed and a clean
+  in the data folder, rebuilds and refreshes the shortcut. It needs the app closed and a clean
   checkout on `main`.
 - `npm run desktop:uninstall` removes the program and shortcuts. Your data stays.
+
+## Backups
+
+The app makes a backup on the first start of each day, in `backups/` in the data folder. The Backups screen (`F5`)
+makes one at any time, restores one, and can copy each new backup to a second folder such as a USB drive.
+
+- The newest 14 are kept in each folder. The screen can change that number; `npm run update` follows it too.
+- Restoring backs up the current data first. Backups from older versions of the app are brought up to date.
+- To move to another computer, pick the USB folder there: its backups show up in the list.
 
 ## Scripts
 
@@ -98,6 +107,7 @@ The installed app uses the same database as `npm run app`. The Windows part has 
 
 - `src/` — UI (SvelteKit). `src/lib/api.ts` is the typed bridge to the Rust commands.
 - `src-tauri/src/db/` — data access; each function takes a `&Connection` so tests use an in-memory DB.
+- `src-tauri/src/backup.rs` — database backups. Shares its folder and file names with `desktop/backup.js`.
 - `src-tauri/src/commands.rs` — Tauri commands, the only way the UI reaches the database.
 - `desktop/` — install, update and uninstall scripts for the desktop shortcut.
 - `src-tauri/migrations/` — SQL migrations, applied in order using `PRAGMA user_version`.

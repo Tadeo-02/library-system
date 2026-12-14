@@ -38,10 +38,15 @@ pub fn open_in_memory() -> Result<Connection> {
     Ok(conn)
 }
 
-fn prepare(conn: &Connection) -> Result<()> {
+pub(crate) fn prepare(conn: &Connection) -> Result<()> {
     migrate(conn, MIGRATIONS.len())?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
     Ok(())
+}
+
+/// The schema version this build of the app uses.
+pub fn latest_schema_version() -> i64 {
+    MIGRATIONS.len() as i64
 }
 
 pub fn schema_version(conn: &Connection) -> Result<i64> {

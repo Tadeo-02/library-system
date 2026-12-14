@@ -22,10 +22,11 @@ describe('backupDatabase', () => {
 		expect(backupDatabase(path.join(dir, 'library.db'))).toBeNull();
 	});
 
-	it('copies the database with its -wal file and keeps the newest 5', () => {
+	it('copies the database with its -wal file and keeps as many as the app does', () => {
 		const db = path.join(dir, 'library.db');
 		writeFileSync(db, 'data');
 		writeFileSync(`${db}-wal`, 'newest');
+		writeFileSync(path.join(dir, 'backup-settings.json'), '{"extra_dir":null,"keep":5}');
 		const made = [1, 2, 3, 4, 5, 6, 7].map((day) => backupDatabase(db, new Date(2027, 0, day, 12)));
 		expect(readFileSync(made[6], 'utf8')).toBe('data');
 		expect(readFileSync(`${made[6]}-wal`, 'utf8')).toBe('newest');

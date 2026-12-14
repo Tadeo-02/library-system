@@ -307,7 +307,7 @@ Square everywhere: `border-radius: 0` is enforced globally on every element, inc
 - **Do** keep the app still: no `transition`, `animation` or animated scroll.
 - **Do** load only the two Archivo Narrow 700 subsets; every other face is a system font.
 - **Do** set money with tabular numerals, right-aligned in `.num` cells, from integer cents.
-- **Do** give every main action an F-key and show it as a `kbd` chip (F1–F4 tabs, F12 Complete sale).
+- **Do** give every main action an F-key and show it as a `kbd` chip (F1–F5 tabs, F12 Complete sale).
 - **Do** frame every control in 1px ink so it reads as usable, and mark focus with the 3px cyan outline.
 - **Do** spend yellow (#ffd400) only on the active tab, selection, the single charge/apply action and total numerals.
 - **Do** structure with rules (1px #d4d4d4 rows, 2px ink sections) rather than cards or background panels.

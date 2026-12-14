@@ -4,6 +4,8 @@ use serde::{Serialize, Serializer};
 pub enum Error {
     #[error("database error: {0}")]
     Db(#[from] rusqlite::Error),
+    #[error("file error: {0}")]
+    Io(#[from] std::io::Error),
     #[error("{0}")]
     Invalid(String),
     #[error("not found")]

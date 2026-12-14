@@ -1,3 +1,4 @@
+mod backup;
 mod commands;
 pub mod db;
 mod error;
@@ -8,6 +9,7 @@ use tauri::Manager;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(
@@ -20,8 +22,15 @@ pub fn run() {
             // ~/.local/share/<identifier>/ on Linux, %APPDATA%\<identifier>\ on Windows.
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
-            let conn = db::open(&dir.join("library.db"))?;
+            let file = dir.join("library.db");
+            let conn = db::open(&file)?;
             app.manage(commands::Db(Mutex::new(conn)));
+            app.manage(commands::BackupState::new(dir));
+            // In the background, so a slow disk or USB drive doesn't delay the window.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                handle.state::<commands::BackupState>().run_daily(&file);
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -41,6 +50,12 @@ pub fn run() {
             commands::create_sale,
             commands::void_sale,
             commands::sales_for_day,
+            commands::backup_status,
+            commands::create_backup,
+            commands::restore_backup,
+            commands::set_backup_keep,
+            commands::pick_backup_folder,
+            commands::clear_backup_folder,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Library System");
