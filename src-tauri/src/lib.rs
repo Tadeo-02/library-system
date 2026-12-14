@@ -2,6 +2,7 @@ mod backup;
 mod commands;
 pub mod db;
 mod error;
+mod export;
 
 use std::sync::Mutex;
 use tauri::Manager;
@@ -29,7 +30,7 @@ pub fn run() {
             // In the background, so a slow disk or USB drive doesn't delay the window.
             let handle = app.handle().clone();
             std::thread::spawn(move || {
-                handle.state::<commands::BackupState>().run_daily(&file);
+                handle.state::<commands::BackupState>().run_automatic(&file);
             });
             Ok(())
         })
@@ -50,12 +51,19 @@ pub fn run() {
             commands::create_sale,
             commands::void_sale,
             commands::sales_for_day,
+            commands::recent_sales,
+            commands::price_history,
+            commands::preview_price_undo,
+            commands::undo_price_change,
+            commands::stock_history,
+            commands::undo_stock_movement,
             commands::backup_status,
             commands::create_backup,
             commands::restore_backup,
             commands::set_backup_keep,
             commands::pick_backup_folder,
             commands::clear_backup_folder,
+            commands::export_sheets,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Library System");

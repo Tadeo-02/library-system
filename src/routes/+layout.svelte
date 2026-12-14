@@ -19,7 +19,8 @@
 		{ path: '/catalog', label: 'Catálogo', key: 'F2' },
 		{ path: '/prices', label: 'Precios', key: 'F3' },
 		{ path: '/sales', label: 'Ventas', key: 'F4' },
-		{ path: '/backups', label: 'Copias', key: 'F5' }
+		{ path: '/backups', label: 'Copias', key: 'F5' },
+		{ path: '/history', label: 'Historial', key: 'F6' }
 	] as const;
 
 	function onkeydown(e: KeyboardEvent) {

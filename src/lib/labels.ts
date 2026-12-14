@@ -1,4 +1,5 @@
-import type { Kind, Payment } from './api.ts';
+import type { Kind, Payment, PriceMode } from './api.ts';
+import { formatCents } from './money.ts';
 
 // The database keeps short English codes. These are their names on screen.
 
@@ -22,6 +23,14 @@ const reasonLabels: Record<string, string> = {
 
 export function reasonLabel(reason: string): string {
 	return reasonLabels[reason] ?? reason;
+}
+
+/** "+10 %", "-$ 500", "Fijado en $ 9.000". */
+export function priceChangeLabel(mode: PriceMode, value: number): string {
+	if (mode === 'set') return `Fijado en ${formatCents(value)}`;
+	const sign = value > 0 ? '+' : '';
+	if (mode === 'amount') return sign + formatCents(value);
+	return `${sign}${(value / 100).toLocaleString('es-AR')} %`;
 }
 
 /** "1 producto", "1.001 productos". */

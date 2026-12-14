@@ -192,6 +192,15 @@ pub fn list_for_day(conn: &Connection, day: &str) -> Result<Vec<Sale>> {
     ids.into_iter().map(|id| get(conn, id)).collect()
 }
 
+/// The latest sales of any day, newest first.
+pub fn recent(conn: &Connection, limit: u32) -> Result<Vec<Sale>> {
+    let ids: Vec<i64> = conn
+        .prepare("SELECT id FROM sales ORDER BY id DESC LIMIT ?1")?
+        .query_map([limit], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    ids.into_iter().map(|id| get(conn, id)).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -227,6 +236,7 @@ mod tests {
             .query_row("SELECT date('now', 'localtime')", [], |r| r.get(0))
             .unwrap();
         assert_eq!(list_for_day(&conn, &today).unwrap().len(), 1);
+        assert_eq!(recent(&conn, 50).unwrap()[0].id, s.id);
     }
 
     #[test]
