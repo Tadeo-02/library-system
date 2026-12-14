@@ -65,6 +65,8 @@ npm install
 npm run desktop:install
 ```
 
+On Windows this is only for development. The shop's PC gets the installer, see below.
+
 This builds the release version (a few minutes the first time) and adds:
 
 |          | Linux                                                                           | Windows                                 |
@@ -81,6 +83,16 @@ The installed app uses the same database as `npm run app`. The Windows part has 
   checkout on `main`.
 - `npm run desktop:uninstall` removes the program and shortcuts. Your data stays.
 
+### Windows installer
+
+The `Windows` workflow builds it on GitHub, so the shop's PC needs no build tools. Each run tests that it installs,
+starts, updates and uninstalls, and keeps it as the `windows-installer` artifact.
+
+To publish a version: change `version` in `src-tauri/Cargo.toml` (the only place), run `cargo check` to update
+`Cargo.lock`, merge, then push a tag with that version, such as `v0.2.0`. The installer ends up in a draft release.
+
+[docs/instalar-windows.md](docs/instalar-windows.md) (in Spanish) is the guide for the shop.
+
 ## Backups
 
 The app makes a backup when it starts and every two hours while something changes, in `backups/` in the data folder. The Copias screen (`F5`)
@@ -88,6 +100,7 @@ makes one at any time, restores one, and can copy each new backup to a second fo
 
 - Each folder keeps the newest 14, plus the newest one of each of the last 14 days that have any. The screen can
   change that number; `npm run update` follows it too.
+- The app also makes one before a new version changes the database.
 - Restoring only takes backups made by this app, and backs up the current data first. Backups from older versions of the app are brought up to date.
 - Exportar planillas writes products, sales, stock and prices as CSV files for a spreadsheet.
 - [docs/continuidad.md](docs/continuidad.md) (in Spanish, for the shop) has the daily routine and what to do if the PC
