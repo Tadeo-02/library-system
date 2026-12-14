@@ -54,23 +54,52 @@ npm run app:build    # release build + installers (deb, rpm, AppImage / NSIS on 
 The database is created on first start at `~/.local/share/com.tadeo.librarysystem/library.db`
 (Linux) or `%APPDATA%\com.tadeo.librarysystem\library.db` (Windows).
 
+## Desktop app
+
+Install it once, then open it from its shortcut, with no terminal:
+
+```sh
+npm install
+npm run desktop:install
+```
+
+This builds the release version (a few minutes the first time) and adds:
+
+|          | Linux                                                                           | Windows                                 |
+| -------- | ------------------------------------------------------------------------------- | --------------------------------------- |
+| Program  | `~/.local/share/library-system/bin/`                                            | `%LOCALAPPDATA%\Programs\LibrarySystem` |
+| Shortcut | App menu (`~/.local/share/applications/library-system.desktop`) and the desktop | Start Menu                              |
+
+The installed app uses the same database as `npm run app`. The Windows part has not been tested yet.
+
+- **GNOME** (Fedora, CachyOS) shows icons on the desktop only with an extension such as Desktop Icons NG. The app
+  menu entry always works. If the desktop icon doesn't start, right-click it and choose _Allow Launching_.
+- `npm run update` gets the newest version: it pulls `main`, installs packages, backs up the database to `backups/`
+  in the data folder (the last 5 are kept), rebuilds and refreshes the shortcut. It needs the app closed and a clean
+  checkout on `main`.
+- `npm run desktop:uninstall` removes the program and shortcuts. Your data stays.
+
 ## Scripts
 
-| Script              | What it does                            |
-| ------------------- | --------------------------------------- |
-| `npm run app`       | Start the desktop app in dev mode       |
-| `npm run app:build` | Release build and installers            |
-| `npm run lint`      | Prettier check + ESLint                 |
-| `npm run check`     | Type check Svelte and TypeScript        |
-| `npm test`          | Frontend unit tests (Vitest)            |
-| `npm run format`    | Format frontend code                    |
-| `cargo test`        | Backend tests (run inside `src-tauri/`) |
+| Script                      | What it does                            |
+| --------------------------- | --------------------------------------- |
+| `npm run app`               | Start the desktop app in dev mode       |
+| `npm run app:build`         | Release build and installers            |
+| `npm run desktop:install`   | Build, install and add the shortcut     |
+| `npm run desktop:uninstall` | Remove the app, keep the data           |
+| `npm run update`            | Update the installed app from `main`    |
+| `npm run lint`              | Prettier check + ESLint                 |
+| `npm run check`             | Type check Svelte and TypeScript        |
+| `npm test`                  | Frontend unit tests (Vitest)            |
+| `npm run format`            | Format frontend code                    |
+| `cargo test`                | Backend tests (run inside `src-tauri/`) |
 
 ## Layout
 
 - `src/` — UI (SvelteKit). `src/lib/api.ts` is the typed bridge to the Rust commands.
 - `src-tauri/src/db/` — data access; each function takes a `&Connection` so tests use an in-memory DB.
 - `src-tauri/src/commands.rs` — Tauri commands, the only way the UI reaches the database.
+- `desktop/` — install, update and uninstall scripts for the desktop shortcut.
 - `src-tauri/migrations/` — SQL migrations, applied in order using `PRAGMA user_version`.
 
 ## Data rules

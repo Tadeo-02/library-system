@@ -8,7 +8,7 @@ export default defineConfig({
 	clearScreen: false,
 	server: { port: 5173, strictPort: true },
 	test: {
-		include: ['src/**/*.spec.ts'],
+		include: ['src/**/*.spec.ts', 'desktop/**/*.spec.js'],
 		coverage: { provider: 'v8', reporter: ['text', 'lcov'], include: ['src/lib/**/*.ts'] }
 	},
 	plugins: [
