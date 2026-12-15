@@ -133,6 +133,9 @@ makes one at any time, restores one, and can copy each new backup to a second fo
 
 ## Data rules
 
+The plan for two PCs sharing one stock (not built yet) is in
+[docs/arquitectura-2-pcs.md](docs/arquitectura-2-pcs.md), in Spanish.
+
 - Money is integer cents, never floats. `src/lib/money.ts` shows it as pesos and reads `9.000,50`.
 - Text on screen is Spanish; codes in the database stay in English (`src/lib/labels.ts` has their names).
 - Stock only changes through `stock_movements` rows; a trigger keeps `products.stock_qty` in sync.
