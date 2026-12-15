@@ -1,6 +1,6 @@
 # Merchandising
 
-Plan para vender tazas, remeras, juguetes y otros artículos que no son libros ni cómics. Todavía no está hecho.
+Plan para vender tazas, remeras, juguetes y otros artículos que no son libros ni cómics. HU-33 está hecha; el resto, todavía no.
 
 Es una venta secundaria del local, con su propia sección en la app. Se vende en la misma pantalla **Vender** y con el
 mismo stock, copias e historial que el resto.
@@ -26,8 +26,8 @@ mismo stock, copias e historial que el resto.
 
 ## Cómo se haría
 
-- **Clase nueva `merch`** en vez de "Otro", con su nombre en pantalla: **Merch**. Una migración pasa los productos
-  "Otro" a merch. Es la base de la sección: filtro propio en Catálogo y Precios, y ventas separadas.
+- **Clase Merch:** es la clase `other` de siempre, que en pantalla ahora se llama **Merch**. No hace falta mover datos.
+  Es la base de la sección: filtro propio en Catálogo y Precios, y ventas separadas.
 - **Categoría** como un grupo de etiquetas nuevo, **Categoría**, con taza, remera, juguete, figura, póster, otro. No
   hace falta una tabla nueva y ya funciona con los filtros.
 - **Ficha según la clase:** para merch muestra solo título, categoría, marca, personaje, talle o color, código,

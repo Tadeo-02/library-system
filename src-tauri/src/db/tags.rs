@@ -115,7 +115,9 @@ mod tests {
         // The same name in another group is another tag.
         assert_ne!(ensure(&conn, "line", "Batman").unwrap(), a);
         let groups = list(&conn).unwrap();
-        assert_eq!(groups.len(), 7);
+        assert_eq!(groups.len(), 8);
+        assert_eq!(groups[7].name, "Categoría");
+        assert_eq!(groups[7].tags.len(), 6);
         assert_eq!(groups[0].key, "type");
         assert_eq!(groups[4].tags[0].name, "Batman");
     }

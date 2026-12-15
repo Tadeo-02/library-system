@@ -37,7 +37,7 @@ Built first for one known client shop, not as a general product. It may be gener
 - Must stay fast on low-end PCs: no heavy UI libraries, no animations, no big fonts or images.
 - The UI is flat: no rounded corners, no shadows.
 - Money is integer cents. Stock changes only through `stock_movements`. Price history is kept in `price_changes`.
-- Product kinds: `book`, `comic`, `other` (merch, bags…).
+- Product kinds: `book`, `comic`, `other`. `other` is merch (cups, T-shirts, toys) and shows as "Merch"; each merch item has a category tag. Plan: `docs/merch.md`.
 - Undecided: the receipt format and printer hardware, and the role split between clerk and owner.
 
 ## Brand Commitments
