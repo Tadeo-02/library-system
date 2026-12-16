@@ -29,6 +29,7 @@
 	const start = initial;
 	let kind = $state<Kind>(start?.kind ?? 'comic');
 	let title = $state(start?.title ?? '');
+	let sku = $state(start?.sku ?? '');
 	let isbn = $state(start?.isbn ?? '');
 	let barcode = $state(start?.barcode ?? '');
 	let publisher = $state(start?.publisher ?? '');
@@ -48,8 +49,10 @@
 	let stock = $state('0');
 	let error = $state('');
 
-	// Merch needs fewer fields. Hidden fields keep their values.
+	// Merch needs fewer fields. It has no ISBN, no barcode and is never a preorder, so those are
+	// sent empty. A book or comic can't become merch.
 	const merch = $derived(kind === 'other');
+	const lockedOutOfMerch = start !== null && start.kind !== 'other';
 	// For merch the category comes first: it is the one that has to be filled in.
 	const tagGroups = $derived(
 		merch
@@ -75,9 +78,10 @@
 		onsubmit(
 			{
 				kind,
+				sku,
 				title,
-				isbn,
-				barcode,
+				isbn: merch ? null : isbn,
+				barcode: merch ? null : barcode,
 				publisher,
 				series,
 				issue_number: issue,
@@ -90,7 +94,7 @@
 				format,
 				pages: pages ?? null,
 				release_date: releaseDate,
-				is_preorder: preorder,
+				is_preorder: merch ? false : preorder,
 				price_cents: cents
 			},
 			Number(stock) || 0
@@ -105,7 +109,7 @@
 		<select bind:value={kind}>
 			<option value="book">{kindLabels.book}</option>
 			<option value="comic">{kindLabels.comic}</option>
-			<option value="other">{kindLabels.other}</option>
+			<option value="other" disabled={lockedOutOfMerch}>{kindLabels.other}</option>
 		</select>
 	</label>
 	<label><span class="label">Título</span> <input bind:value={title} required /></label>
@@ -116,8 +120,11 @@
 			<input class="num" type="number" min="0" bind:value={stock} />
 		</label>
 	{/if}
-	{#if !merch}<label><span class="label">ISBN</span> <input bind:value={isbn} /></label>{/if}
-	<label><span class="label">Código barras</span> <input bind:value={barcode} /></label>
+	<label><span class="label">Código interno</span> <input bind:value={sku} /></label>
+	{#if !merch}
+		<label><span class="label">ISBN</span> <input bind:value={isbn} /></label>
+		<label><span class="label">Código barras</span> <input bind:value={barcode} /></label>
+	{/if}
 	{#if merch}
 		<label>
 			<span class="label">Variante</span>

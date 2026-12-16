@@ -31,7 +31,7 @@
 	<input
 		type="search"
 		bind:value={choice.query}
-		placeholder="Buscar por título, autor, serie, ISBN o código de barras"
+		placeholder="Buscar por título, autor, serie, ISBN o código"
 		aria-label="Buscar productos"
 	/>
 	{@render children?.()}

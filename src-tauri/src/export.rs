@@ -12,8 +12,8 @@ use crate::error::Result;
 const SHEETS: [(&str, &str, &str); 4] = [
     (
         "productos.csv",
-        "Número;Tipo;Título;Autores;Editorial;Serie;Número de serie;Tomo;Edición;Variante;ISBN;Código de barras;Precio;Stock",
-        "SELECT p.id, CASE p.kind WHEN 'book' THEN 'Libro' WHEN 'comic' THEN 'Cómic' ELSE 'Otro' END,
+        "Número;Código interno;Tipo;Título;Autores;Editorial;Serie;Número de serie;Tomo;Edición;Variante;ISBN;Código de barras;Precio;Stock",
+        "SELECT p.id, p.sku, CASE p.kind WHEN 'book' THEN 'Libro' WHEN 'comic' THEN 'Cómic' ELSE 'Merch' END,
                 p.title, p.authors, b.name, p.series, p.issue_number, p.volume, p.edition, p.variant,
                 p.isbn, p.barcode, printf('%d,%02d', p.price_cents / 100, p.price_cents % 100), p.stock_qty
            FROM products p LEFT JOIN publishers b ON b.id = p.publisher_id
