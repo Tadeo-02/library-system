@@ -4,9 +4,8 @@ Para decidir los próximos pasos de la app. No hace falta responder todo de una 
 
 ## Las dos PCs
 
-1. ¿La PC del fondo también vende, o solo se usa para catálogo, precios y stock?
-2. ¿Las dos PCs están conectadas por cable o por wifi? Si es wifi, ¿tiene contraseña?
-3. ¿La PC del fondo queda prendida todo el horario del local? Si se apaga, la caja no va a poder vender.
+Las preguntas 1 a 3 ya están respondidas: las dos PCs usan una base de datos en internet.
+
 4. ¿Las dos tienen Windows 10 u 11?
 
 ## Facturación

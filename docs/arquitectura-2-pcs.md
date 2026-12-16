@@ -1,133 +1,126 @@
-# Dos PCs con el mismo stock
+# Dos PCs con una base de datos en internet
 
-Diseño para HU-32. Todavía no está hecho.
+Plan para la decisión [0009](decisiones/0009-online-database-offline-sales.md). Todavía no está hecho. Las
+reglas están en [stock.md](negocio/stock.md) (10 a 14) y [sales.md](negocio/sales.md) (14 a 23).
 
-El local tiene dos PCs: una en la caja y otra en el fondo. Tienen que usar los mismos productos, stock, precios y
-ventas.
+## La idea
 
-## La decisión
-
-**La PC del fondo es la principal.** Guarda los datos y responde a la otra por la red del local. **La PC de caja es
-cliente.** No guarda datos propios: todo se lo pide a la principal.
-
-Es la misma app en las dos PCs. Lo que cambia es el modo, que se elige una sola vez en la pantalla nueva
-**Conexión**.
-
-Qué implica que la principal sea la del fondo: **si la PC del fondo está apagada o sin red, la caja no puede
-vender.** Hay que prenderla antes de abrir el local. Si eso pasa seguido, ver "Más adelante".
-
-## Opciones descartadas
-
-| Opción                                                   | Por qué no                                                                                                                           |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Compartir el archivo `library.db` por una carpeta de red | SQLite no funciona bien en carpetas de red: el modo WAL no anda y los datos se pueden dañar.                                         |
-| Una base de datos en internet                            | Necesita internet todo el día y un pago mensual. La app está pensada para funcionar sin internet.                                    |
-| Cada PC con su copia, y que se sincronicen               | Muy complejo. Las dos podrían vender el último ejemplar de un libro al mismo tiempo, y después hay que resolver el conflicto a mano. |
+- Un servidor en internet guarda la base de datos que manda.
+- Cada PC tiene una copia completa en su SQLite. Buscar, escanear y ver datos usan siempre la copia: nunca
+  esperan a internet.
+- Sin conexión, la PC solo vende. Las ventas esperan en una cola y salen cuando vuelve la conexión.
+- La app tiene dos modos: **Local** (como hoy, por defecto) y **En línea**. Se elige una vez por PC en la pantalla
+  nueva **Conexión**. El modo En línea se construye ahora y se prende cuando exista el servidor.
 
 ## Cómo funciona
 
 ### Qué hay hoy
 
-La pantalla llama a `api.ts`, que llama a uno de los 29 comandos de Rust (`src-tauri/src/commands.rs`). Cada comando
-usa la única conexión a SQLite y las funciones de `src-tauri/src/db/`, que ya guardan todo en transacciones.
+La pantalla llama a `api.ts`, que llama a un comando de Rust (`src-tauri/src/commands.rs`). Cada comando usa la
+única conexión a SQLite y las funciones de `src-tauri/src/db/`, que guardan todo en transacciones.
 
-### Qué cambia
+### Un solo punto de entrada
 
-1. **Un solo punto de entrada.** Los comandos pasan a ser una función `handle(nombre, datos)` que usa la base de
-   datos. `api.ts` sigue igual para las pantallas: por dentro llama siempre a `handle`.
-2. **En la principal**, `handle` usa la base de datos como hoy. Además, un servidor HTTP chico escucha en la red del
-   local, recibe `POST /api/<comando>` con los datos en JSON y llama a la misma `handle`.
-3. **En la caja**, `handle` no abre ninguna base de datos: manda el pedido a la principal y devuelve su respuesta.
+Los comandos pasan por una función `handle(nombre, datos)`. Las pantallas no cambian.
 
-Las pantallas no cambian. Un error de la principal ("solo hay 3 en stock") llega a la caja igual que hoy.
+- **Modo Local:** `handle` usa la base local, como hoy.
+- **Modo En línea:**
+  - Las lecturas usan la copia local.
+  - Una venta se guarda en la cola local (`outbox`) y vuelve enseguida.
+  - Cualquier otro cambio va al servidor. Si no hay conexión, da error y no guarda nada.
 
-**Librerías:** `tiny_http` para el servidor y `ureq` (sin TLS) para el cliente. Son chicas y sin `async`, como el resto
-del código. Suman poco al programa, que hoy pesa unos 5 MB.
+### La copia local
 
-### Encontrar a la principal
+En modo En línea, la copia es un espejo del servidor: mismas filas y mismos ids. La PC no escribe en esas tablas
+por su cuenta, solo cuando baja cambios del servidor. Así no hay ids repetidos entre las dos PCs.
 
-1. La caja manda un mensaje UDP de broadcast a la red ("¿quién es la principal?") y la principal contesta con su
-   dirección. Así no hace falta fijar la IP en el router.
-2. La caja guarda la última dirección que funcionó y la prueba primero.
-3. Si el broadcast no llega (algunos routers wifi lo bloquean), se puede escribir la IP a mano en **Conexión**.
+Las ventas de la cola viven aparte, en `outbox`, hasta que el servidor las confirma. Mientras tanto:
 
-### Emparejar
+- El stock que se ve y se revisa es el de la copia menos lo que hay en la cola (regla 14 de ventas).
+- Las ventas del día muestran también las de la cola, marcadas "Por enviar".
 
-1. En la principal, **Conexión** muestra un código de 6 números que cambia cada 5 minutos.
-2. En la caja se escribe ese código una sola vez.
-3. La principal le da a la caja un token largo al azar. La caja lo guarda y lo manda en cada pedido. La principal
-   guarda solo el hash.
-4. Desde **Conexión** en la principal se puede quitar una caja emparejada.
+### Sincronizar
 
-El servidor solo acepta direcciones de la red local. Los pedidos van sin cifrar: alguien conectado al wifi del local
-podría leerlos. Por eso el wifi tiene que tener contraseña, y conviene usar cable. Cifrar (TLS con certificado propio)
-queda para más adelante si hace falta.
+Cada pocos segundos, y al volver la conexión:
 
-### Firewall de Windows
+1. **Mandar la cola**, en orden. Cada venta lleva un `request_id` (UUID). El servidor la guarda una sola vez: si
+   llega repetida, devuelve la que ya tenía. Cuando responde, la venta sale de la cola.
+2. **Bajar cambios.** Cada fila del servidor tiene un número de cambio que sube con cada escritura. La PC pide "todo
+   desde el número N" y lo aplica en su copia, en una transacción.
 
-La primera vez que la principal abre el servidor, Windows pregunta si la app puede usar la red. **Hace falta un
-usuario administrador una vez** y marcar "Redes privadas". Va en la guía de instalación. La caja no necesita nada.
+Si una venta llega al servidor con stock corto, el servidor agrega primero el ajuste de la regla 10 de stock y
+después guarda la venta. Nunca rechaza una venta hecha sin conexión.
 
-### Ventas a la vez y pedidos repetidos
+### El servidor
 
-- La principal usa una sola conexión a SQLite con un candado: hace un cambio por vez. Cada venta ya revisa el stock
-  dentro de su transacción. Si las dos PCs venden el último ejemplar, una venta sale y la otra recibe "solo hay 0 en
-  stock".
-- Si la red se corta justo después de que la principal guardó una venta, la caja no sabe si salió y puede
-  reintentarla. Para no cobrar dos veces, la caja manda con cada venta un número único (UUID). Una migración nueva
-  agrega `sales.request_id UNIQUE`. Si llega repetido, la principal devuelve la venta que ya guardó.
-- El precio que cuenta es el de la principal al completar la venta. Si cambió desde que se escaneó el producto, la
-  caja muestra el total nuevo y lo avisa.
+Propuesta de diseño. Se puede cambiar al elegir dónde alojarlo.
+
+Un programa chico en Rust que usa las mismas funciones de `src-tauri/src/db/`, así las reglas viven en un solo
+lugar. Para eso, `db/` pasa a ser un crate aparte que usan la app y el servidor.
+
+- `POST /api/<comando>` con los datos en JSON. Responde lo mismo que hoy responde el comando.
+- `GET /api/changes?since=N` para bajar cambios.
+- Cada PC se empareja una vez y recibe un token. El servidor guarda solo el hash.
+- Siempre HTTPS: los datos viajan por internet.
+- La PC manda su versión en cada pedido. Si no coincide, la PC avisa "Actualizar la app". La cola espera: no se
+  pierde nada.
+
+Dónde se aloja y qué base usa el servidor está sin decidir (ver [preguntas abiertas](negocio/open-questions.md)).
+Lo más simple es SQLite también en el servidor, así el código es el mismo.
 
 ### Qué ve cada PC
 
-- **La caja sin conexión:** un aviso fijo arriba, "Sin conexión con la PC del fondo", y un botón **Reintentar**. No
-  guarda nada a medias. Espera 3 segundos como máximo por pedido.
-- **Datos al día:** cada pantalla carga los datos al abrirse, y Vender busca el producto en la principal en cada
-  escaneo. Más adelante se puede avisar a la otra PC cuando algo cambia.
-- **Copias** (`F5`): solo en la principal. En la caja dice "Las copias se hacen en la PC del fondo".
+- Un aviso chico arriba: "Sin conexión · 3 ventas por enviar". Vender nunca se frena.
+- Si se intenta algo que necesita conexión: "Sin conexión. Esto se puede hacer cuando vuelva internet."
+- **Conexión:** modo, dirección del servidor, emparejar, estado y la última sincronización.
 
 ### Copias de seguridad
 
-Las hace la principal, como hoy: al abrirla, cada 2 horas y al pendrive. La caja no tiene datos que copiar. Restaurar
-solo se puede en la principal, y mientras restaura no atiende a la caja.
+- El servidor hace las suyas.
+- Cada PC sigue haciendo las de hoy (al abrir, cada 2 horas y al pendrive). Su copia tiene todos los datos, así
+  que sirve de segundo respaldo.
+- En modo En línea, restaurar se hace en el servidor y no en las PCs, porque la copia de cada PC se vuelve a
+  bajar del servidor. (Dueño, 2026-12-16.)
+- Si se pierde el servidor y sus copias, uno nuevo arranca desde la copia completa más nueva de una PC. Después
+  las dos PCs mandan sus colas. (Dueño, 2026-12-16.)
+- Para que eso no pierda ventas (propuesta técnica): una venta confirmada por el servidor queda en la cola de su
+  PC, marcada "enviada", durante 30 días. Al armar el servidor nuevo, las dos PCs mandan otra vez todo lo de esos
+  30 días; el `request_id` evita duplicados. Después las dos PCs bajan todo de cero, porque el número de cambio
+  del servidor nuevo empieza de nuevo. Así no se pierde una venta que llegó al servidor pero que ninguna PC había
+  bajado.
 
-### Versiones y actualizaciones
+### Pasar de Local a En línea
 
-- La caja manda su versión en cada pedido. Si no coincide con la de la principal, la caja dice "Actualizar las dos PCs
-  a la misma versión" y no hace nada.
-- Para actualizar: cerrar la app en las dos PCs, **instalar primero en la principal** y abrirla (si hace falta, cambia
-  la base de datos y antes guarda una copia). Después, en la caja.
+Los datos de **una sola PC**, la que tiene los datos reales, pasan a ser los del servidor. La otra PC baja todo
+del servidor y su archivo viejo queda guardado como copia, sin mezclarse. Así no chocan ids ni códigos internos.
+(Dueño, 2026-12-16.)
+
+### Velocidad
+
+Prueba del 2026-12-16: una base nueva con las migraciones de hoy y 50.000 productos generados, y la consulta de
+búsqueda de `products.rs` corrida con `sqlite3` en la PC de desarrollo. Tardó entre 7 y 17 ms. El cliente tiene unos
+14.000. Hay que probarlo con la app en las PCs del local.
 
 ## Pruebas
 
-- **Tests de Rust:** un servidor en `127.0.0.1` con una base en memoria y un cliente real. Casos: una venta, un error
-  que llega igual, token incorrecto, versión distinta, venta repetida con el mismo `request_id`, dos clientes vendiendo
-  el último ejemplar a la vez.
-- **CI en Windows:** principal y caja en la misma máquina, una venta de punta a punta.
-- **En el local:** las dos PCs de verdad. Apagar el wifi en medio de una venta, apagar la principal, actualizar.
+- **Tests de Rust:** la cola, el `request_id` repetido, el ajuste automático de stock, bajar cambios, token
+  incorrecto, versión distinta. Un servidor en `127.0.0.1` con una base en memoria y dos clientes reales.
+- **Cortes:** cortar la red en medio de una venta, con ventas en la cola, y en medio de una bajada de cambios.
+- **En el local:** las dos PCs de verdad, con internet y sin.
 
-## Trabajo, en 4 PRs
+## Trabajo, en PRs
 
-| PR                          | Qué                                                                                                  | Tamaño  |
-| --------------------------- | ---------------------------------------------------------------------------------------------------- | ------- |
-| 1. Punto de entrada único   | `handle(nombre, datos)`, `api.ts` pasa por ahí, `sales.request_id`. La app funciona igual que hoy.   | Mediano |
-| 2. Servidor en la principal | Servidor HTTP, código de emparejamiento, tokens, versión, respuesta al broadcast, pantalla Conexión. | Mediano |
-| 3. Caja cliente             | Buscar y emparejar, mandar los pedidos, aviso sin conexión, Copias oculta.                           | Mediano |
-| 4. Windows y guía           | Firewall, guía de instalación para dos PCs, prueba en CI y en el local.                              | Chico   |
+Las PRs 1 a 4 se pueden hacer ya: la app queda en modo Local y el local no nota nada. `sales.request_id` (PR 1)
+y `outbox` (PR 4) son migraciones nuevas, cada una con su entrada en `MIGRATIONS` (`src-tauri/src/db/mod.rs`).
 
-La PR 1 se puede hacer ya: no cambia nada para el local y deja todo listo.
+En el servidor (PR 3), "el stock nunca baja de cero" lo cuida el código, no la base de datos. Todas las
+escrituras tienen que pasar por las funciones de `db/`, y usar transacciones `BEGIN IMMEDIATE` porque el servidor
+atiende pedidos a la vez.
 
-## Antes de empezar, preguntar al local
-
-1. ¿La PC del fondo también vende, o solo catálogo, precios y stock?
-2. ¿Están conectadas por cable o por wifi? ¿El wifi tiene contraseña?
-3. ¿La PC del fondo queda prendida todo el horario del local?
-4. ¿Las dos tienen Windows 10 u 11?
-
-## Más adelante
-
-- **Vender con la principal apagada:** la caja guarda las ventas y las manda cuando vuelve la conexión. Puede vender
-  algo que ya no hay. Se hace solo si el apagado pasa seguido.
-- **Aviso al instante** cuando la otra PC cambia algo.
-- **Cifrado** de los pedidos en la red.
+| PR                         | Qué                                                                                        | Tamaño  |
+| -------------------------- | ------------------------------------------------------------------------------------------ | ------- |
+| 1. Punto de entrada único  | `handle(nombre, datos)`, `api.ts` pasa por ahí, `sales.request_id`. Todo funciona igual.   | Mediano |
+| 2. `db/` como crate aparte | Las reglas en un crate que después usa el servidor. Sin cambios de comportamiento.         | Chico   |
+| 3. Servidor                | Endpoints, emparejar, tokens, versión, número de cambio, ajuste automático. Con tests.     | Grande  |
+| 4. Modo En línea en la PC  | Ajuste de modo, `outbox`, sincronizar, pantalla Conexión, avisos. Apagado por defecto.     | Grande  |
+| 5. Prender                 | Elegir dónde alojar, HTTPS, guía de instalación, prueba en el local. Cuando haya servidor. | Mediano |

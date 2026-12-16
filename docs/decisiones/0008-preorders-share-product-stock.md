@@ -1,6 +1,6 @@
 # 0008 Preorders use the product's own stock
 
-Status: accepted (2026-12-16). The owner left the choice to us.
+Status: Replaced by 0010 (2026-12-16). Preorders are sold on the shop's website, not in the app.
 
 **Context.** Customers can prepay a preorder in full (no deposit). The shop loads the preorder ahead, with a
 quantity.

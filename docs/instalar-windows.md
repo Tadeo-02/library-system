@@ -4,7 +4,8 @@
 
 - Windows 10 u 11 de 64 bits. En Windows 7 u 8 no funciona.
 - Internet la primera vez, solo si la PC no tiene WebView2. Windows 11 ya lo trae y casi todas las PC con Windows 10
-  también. Después la app funciona sin internet.
+  también. Después la app funciona sin internet. (Cuando haya dos PCs con la base en internet, la guía va a
+  sumar cómo conectarlas.)
 - No hace falta ser administrador.
 
 ## Instalar
