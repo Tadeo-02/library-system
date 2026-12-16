@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Reviews the current git diff against the wiki in docs/ and looks for bugs. Read-only. Use before a PR or when the owner asks for a review.
+description: Reviews the current git diff against the wiki in docs/ and looks for bugs. Read-only. Use it every time after building something, and when the owner asks for a review.
 tools: Read, Grep, Glob, Bash
 model: sonnet
 ---

@@ -1,7 +1,8 @@
 # Wiki: start here
 
-Read this page first, then only the pages your task needs. The rules in this wiki are strict. If code and
-wiki disagree, stop and ask the owner which one is right. If a rule you need is missing, ask the owner. Never
+Read this page first, then only the pages your task needs. The rules in this wiki are strict. If the
+owner's request or the code disagrees with the wiki, stop and ask the owner which one is right. If a rule you
+need is missing, or a change adds or changes one, propose the wiki update and wait for the owner's OK. Never
 invent a business rule.
 
 Each rule says whether it is **built** or **not built yet**. A rule that is not built yet still decides how new
