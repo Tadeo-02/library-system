@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { api, type Payment, type Product, type Sale } from '#lib/api.ts';
+	import { api, newRequestId, type Payment, type Product, type Sale } from '#lib/api.ts';
 	import { addToCart, setQty, shortLines, subtotal, type CartLine } from '#lib/cart.ts';
 	import { count, kindLabels, paymentLabels } from '#lib/labels.ts';
 	import { formatCents, parseCents } from '#lib/money.ts';
@@ -23,6 +23,12 @@
 	const discountCents = $derived(discount.trim() ? parseCents(discount) : 0);
 	const total = $derived(sub - (discountCents ?? 0));
 	const short = $derived(shortLines(cart));
+	// One id per sale attempt: sending the same sale again (F12 pressed twice) reuses the id, and the
+	// sale is saved once. A change to the cart, discount or payment makes a new sale with a new id.
+	const requestId = $derived.by(() => {
+		void JSON.stringify([cart, discount, payment]);
+		return newRequestId();
+	});
 
 	function add(p: Product) {
 		cart = addToCart(cart, p);
@@ -71,7 +77,8 @@
 			lastSale = await api.createSale({
 				items: cart.map((l) => ({ product_id: l.product.id, qty: l.qty })),
 				payment_method: payment,
-				discount_cents: discountCents
+				discount_cents: discountCents,
+				request_id: requestId
 			});
 			cart = [];
 			last = null;

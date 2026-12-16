@@ -139,7 +139,8 @@ makes one at any time, restores one, and can copy each new backup to a second fo
 - `src/` — UI (SvelteKit). `src/lib/api.ts` is the typed bridge to the Rust commands.
 - `src-tauri/src/db/` — data access; each function takes a `&Connection` so tests use an in-memory DB.
 - `src-tauri/src/backup.rs` — database backups. Shares its folder and file names with `desktop/backup.js`.
-- `src-tauri/src/commands.rs` — Tauri commands, the only way the UI reaches the database.
+- `src-tauri/src/db/handle.rs` — `handle(name, args)`, the one entry point for the shop's data. The UI reaches it
+  through the `call` command in `src-tauri/src/commands.rs`, which also has the backup and export commands.
 - `desktop/` — install, update and uninstall scripts for the desktop shortcut.
 - `src-tauri/migrations/` — SQL migrations, applied in order using `PRAGMA user_version`.
 

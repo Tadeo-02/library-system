@@ -21,7 +21,8 @@ La pantalla llama a `api.ts`, que llama a un comando de Rust (`src-tauri/src/com
 
 ### Un solo punto de entrada
 
-Los comandos pasan por una función `handle(nombre, datos)`. Las pantallas no cambian.
+Los comandos pasan por una función `handle(nombre, datos)` (`src-tauri/src/db/handle.rs`, hecho en la PR 1). Las
+pantallas no cambian. Las copias, los diálogos de carpetas y las planillas no pasan por `handle`: son de cada PC.
 
 - **Modo Local:** `handle` usa la base local, como hoy.
 - **Modo En línea:**

@@ -1,4 +1,5 @@
-//! Tauri commands: the only way the UI reaches the database.
+//! Tauri commands: the only way the UI reaches the database. Data goes through `call`; backups,
+//! folder dialogs and exports have their own commands, because they belong to each PC.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
@@ -6,11 +7,12 @@ use std::time::Duration;
 
 use rusqlite::Connection;
 use serde::Serialize;
+use serde_json::Value;
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::backup::{Backups, Item, Made, Settings};
-use crate::db::{self, prices, products, sales, stock, tags};
+use crate::db::handle::handle;
 use crate::error::Result;
 use crate::export;
 
@@ -24,153 +26,11 @@ impl Db {
     }
 }
 
-#[derive(Serialize)]
-pub struct AppInfo {
-    version: &'static str,
-    schema_version: i64,
-    product_count: i64,
-}
-
+/// Every command that reads or writes the shop's data goes through `db::handle`: see
+/// `src-tauri/src/db/handle.rs`. `args` is a JSON object with the command's arguments.
 #[tauri::command]
-pub fn app_info(db: State<Db>) -> Result<AppInfo> {
-    let conn = db.conn();
-    Ok(AppInfo {
-        version: env!("CARGO_PKG_VERSION"),
-        schema_version: db::schema_version(&conn)?,
-        product_count: conn.query_row("SELECT COUNT(*) FROM products", [], |r| r.get(0))?,
-    })
-}
-
-/// Rows a list shows at most. More would be slow to draw on low-end PCs.
-const LIST_LIMIT: u32 = 200;
-
-#[tauri::command]
-pub fn search_products(
-    db: State<Db>,
-    query: String,
-    filter: Option<products::Filter>,
-) -> Result<products::Page> {
-    products::search(&db.conn(), &query, &filter.unwrap_or_default(), LIST_LIMIT)
-}
-
-#[tauri::command]
-pub fn matching_product_ids(
-    db: State<Db>,
-    query: String,
-    filter: Option<products::Filter>,
-) -> Result<Vec<i64>> {
-    products::matching_ids(&db.conn(), &query, &filter.unwrap_or_default())
-}
-
-#[tauri::command]
-pub fn find_products_by_code(db: State<Db>, code: String) -> Result<Vec<products::Product>> {
-    products::find_by_code(&db.conn(), &code)
-}
-
-#[tauri::command]
-pub fn product_detail(db: State<Db>, id: i64) -> Result<products::Detail> {
-    products::detail(&db.conn(), id)
-}
-
-#[tauri::command]
-pub fn product_options(db: State<Db>) -> Result<products::Options> {
-    products::options(&db.conn())
-}
-
-#[tauri::command]
-pub fn create_tag(db: State<Db>, group: String, name: String) -> Result<i64> {
-    tags::ensure(&db.conn(), &group, &name)
-}
-
-#[tauri::command]
-pub fn create_product(db: State<Db>, product: products::NewProduct) -> Result<products::Product> {
-    products::create(&db.conn(), &product)
-}
-
-#[tauri::command]
-pub fn update_product(
-    db: State<Db>,
-    id: i64,
-    product: products::Fields,
-) -> Result<products::Product> {
-    products::update(&db.conn(), id, &product)
-}
-
-#[tauri::command]
-pub fn adjust_stock(
-    db: State<Db>,
-    product_id: i64,
-    delta: i64,
-    reason: stock::Reason,
-    note: Option<String>,
-) -> Result<products::Product> {
-    stock::adjust(&db.conn(), product_id, delta, reason, note)
-}
-
-#[tauri::command]
-pub fn stock_movements(db: State<Db>, product_id: i64) -> Result<Vec<stock::Movement>> {
-    stock::movements(&db.conn(), product_id, 100)
-}
-
-#[tauri::command]
-pub fn preview_price_change(
-    db: State<Db>,
-    change: prices::BulkChange,
-) -> Result<Vec<prices::PreviewLine>> {
-    prices::preview(&db.conn(), &change)
-}
-
-#[tauri::command]
-pub fn apply_price_change(db: State<Db>, change: prices::BulkChange) -> Result<prices::Applied> {
-    prices::apply(&db.conn(), &change)
-}
-
-#[tauri::command]
-pub fn create_sale(db: State<Db>, sale: sales::NewSale) -> Result<sales::Sale> {
-    sales::create(&db.conn(), sale)
-}
-
-#[tauri::command]
-pub fn void_sale(db: State<Db>, id: i64) -> Result<sales::Sale> {
-    sales::void(&db.conn(), id)
-}
-
-#[tauri::command]
-pub fn sales_for_day(db: State<Db>, day: String) -> Result<Vec<sales::Sale>> {
-    sales::list_for_day(&db.conn(), &day)
-}
-
-/// Rows each section of the history shows.
-const HISTORY_LIMIT: u32 = 50;
-
-#[tauri::command]
-pub fn recent_sales(db: State<Db>) -> Result<Vec<sales::Sale>> {
-    sales::recent(&db.conn(), HISTORY_LIMIT)
-}
-
-#[tauri::command]
-pub fn price_history(db: State<Db>) -> Result<Vec<prices::Batch>> {
-    prices::history(&db.conn(), HISTORY_LIMIT)
-}
-
-#[tauri::command]
-pub fn preview_price_undo(db: State<Db>, id: i64) -> Result<Vec<prices::UndoLine>> {
-    prices::preview_undo(&db.conn(), id)
-}
-
-#[tauri::command]
-pub fn undo_price_change(db: State<Db>, id: i64, overwrite: bool) -> Result<prices::Applied> {
-    prices::undo(&db.conn(), id, overwrite)
-}
-
-#[tauri::command]
-pub fn stock_history(db: State<Db>) -> Result<Vec<stock::Manual>> {
-    stock::history(&db.conn(), HISTORY_LIMIT)
-}
-
-#[tauri::command]
-pub fn undo_stock_movement(db: State<Db>, id: i64) -> Result<products::Product> {
-    stock::undo(&db.conn(), id)
+pub fn call(db: State<Db>, name: String, args: Option<Value>) -> Result<Value> {
+    handle(&db.conn(), &name, args.unwrap_or(Value::Null))
 }
 
 /// Backups, one at a time.
