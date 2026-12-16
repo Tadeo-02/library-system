@@ -41,6 +41,9 @@ impl Kind {
 #[derive(Debug, Clone, Serialize)]
 pub struct Product {
     pub id: i64,
+    /// The internal code: a number the app gives each product when it is created, never typed.
+    /// Clerks type it to find a product. Merch has no other code.
+    pub sku: Option<String>,
     pub kind: Kind,
     pub isbn: Option<String>,
     pub barcode: Option<String>,
@@ -108,7 +111,7 @@ pub struct NewProduct {
 }
 
 const COLUMNS: &str = "p.id, p.kind, p.isbn, p.barcode, p.title, p.authors, pub.name, p.series,
-     p.issue_number, p.volume, p.edition, p.variant, p.is_preorder, p.price_cents, p.stock_qty";
+     p.issue_number, p.volume, p.edition, p.variant, p.is_preorder, p.price_cents, p.stock_qty, p.sku";
 const FROM: &str = "products p LEFT JOIN publishers pub ON pub.id = p.publisher_id";
 
 fn from_row(r: &Row) -> rusqlite::Result<Product> {
@@ -128,6 +131,7 @@ fn from_row(r: &Row) -> rusqlite::Result<Product> {
         is_preorder: r.get(12)?,
         price_cents: r.get(13)?,
         stock_qty: r.get(14)?,
+        sku: r.get(15)?,
     })
 }
 
@@ -203,6 +207,7 @@ pub fn insert(conn: &Connection, p: &NewProduct) -> Result<i64> {
         params![p.fields.kind.as_str(), p.fields.price_cents],
     )?;
     let id = conn.last_insert_rowid();
+    assign_internal_code(conn, id)?;
     write_fields(conn, id, &p.fields)?;
     if p.initial_stock > 0 {
         conn.execute(
@@ -213,10 +218,27 @@ pub fn insert(conn: &Connection, p: &NewProduct) -> Result<i64> {
     Ok(id)
 }
 
+/// Give a product the next internal code: one more than the highest numeric code so far.
+fn assign_internal_code(conn: &Connection, id: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE products
+            SET sku = (SELECT CAST(COALESCE(MAX(CAST(sku AS INTEGER)), 0) + 1 AS TEXT)
+                         FROM products WHERE sku GLOB '[0-9]*' AND sku NOT GLOB '*[^0-9]*')
+          WHERE id = ?1",
+        [id],
+    )?;
+    Ok(())
+}
+
 /// Edit a product. Stock is not editable here: use stock movements.
 pub fn update(conn: &Connection, id: i64, fields: &Fields) -> Result<Product> {
     let tx = conn.unchecked_transaction()?;
-    get(&tx, id)?; // not found
+    let old = get(&tx, id)?;
+    if old.kind != Kind::Other && fields.kind == Kind::Other {
+        return Err(Error::Invalid(
+            "Un libro o cómic no puede pasar a merch. Cargar el merch como producto nuevo".into(),
+        ));
+    }
     write_fields(&tx, id, fields)?;
     tx.commit()?;
     get(conn, id)
@@ -249,6 +271,14 @@ fn write_fields(conn: &Connection, id: i64, f: &Fields) -> Result<()> {
     }
     let isbn = checked_code(&f.isbn)?;
     let barcode = checked_code(&f.barcode)?;
+    if f.kind == Kind::Other && (isbn.is_some() || barcode.is_some()) {
+        return Err(Error::Invalid(
+            "El merch no lleva ISBN ni código de barras. Usar el código interno".into(),
+        ));
+    }
+    if f.kind == Kind::Other && f.is_preorder {
+        return Err(Error::Invalid("El merch no puede ser preventa".into()));
+    }
     if !f.allow_shared_code {
         for code in [&isbn, &barcode].into_iter().flatten() {
             check_not_shared(conn, id, code)?;
@@ -335,7 +365,7 @@ pub fn find_by_code(conn: &Connection, code: &str) -> Result<Vec<Product>> {
     }
     let mut stmt = conn.prepare(&format!(
         "SELECT {COLUMNS} FROM {FROM}
-          WHERE p.active = 1 AND (p.isbn = ?1 OR p.barcode = ?1)
+          WHERE p.active = 1 AND (p.isbn = ?1 OR p.barcode = ?1 OR p.sku = ?1)
           ORDER BY p.title COLLATE NOCASE, p.id"
     ))?;
     let rows = stmt.query_map([code], from_row)?;
@@ -394,7 +424,8 @@ pub struct Page {
 
 const MATCHES: &str = "p.active = 1
     AND (:q = '' OR p.title LIKE :like ESCAPE '\\' OR p.authors LIKE :like ESCAPE '\\'
-         OR p.series LIKE :like ESCAPE '\\' OR p.isbn = :code OR p.barcode = :code)
+         OR p.series LIKE :like ESCAPE '\\' OR p.isbn = :code OR p.barcode = :code
+         OR p.sku = :code)
     AND (:kind IS NULL OR p.kind = :kind)
     AND (:price IS NULL OR p.price_cents = :price)
     AND (:publisher IS NULL OR p.publisher_id = :publisher)
@@ -445,8 +476,8 @@ fn select_matches<T>(
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Search active products by title, author, series, ISBN or barcode, plus filters.
-/// An exact ISBN/barcode match (a scanner read) comes first, then by series and number,
+/// Search active products by title, author, series, ISBN, barcode or internal code, plus filters.
+/// An exact code match (a scanner read or a typed internal code) comes first, then by series and number,
 /// so volume 2 comes before volume 10.
 pub fn search(conn: &Connection, query: &str, filter: &Filter, limit: u32) -> Result<Page> {
     let total = select_matches(
@@ -460,7 +491,7 @@ pub fn search(conn: &Connection, query: &str, filter: &Filter, limit: u32) -> Re
         conn,
         &format!(
             "SELECT {COLUMNS} FROM {FROM} WHERE {MATCHES}
-              ORDER BY (p.isbn IS :code OR p.barcode IS :code) DESC,
+              ORDER BY (p.isbn IS :code OR p.barcode IS :code OR p.sku IS :code) DESC,
                        COALESCE(p.series, p.title) COLLATE NOCASE,
                        CAST(COALESCE(p.issue_number, p.volume) AS INTEGER),
                        p.title COLLATE NOCASE, p.id
@@ -549,6 +580,67 @@ pub(crate) mod tests {
 
     fn titles(page: &Page) -> Vec<&str> {
         page.items.iter().map(|p| p.title.as_str()).collect()
+    }
+
+    #[test]
+    fn every_new_product_gets_the_next_internal_code() {
+        let conn = open_in_memory().unwrap();
+        let a = create(&conn, &comic("Saga", "1", 399, 1)).unwrap();
+        let b = create(&conn, &comic("Saga", "2", 399, 1)).unwrap();
+        assert_eq!(a.sku.as_deref(), Some("1"));
+        assert_eq!(b.sku.as_deref(), Some("2"));
+        // A clerk types it to find the product, on the sale screen or in search.
+        assert_eq!(find_by_code(&conn, "2").unwrap()[0].id, b.id);
+        create(&conn, &comic("2 + 2", "1", 399, 1)).unwrap();
+        let found = search(&conn, "2", &Filter::default(), 10).unwrap();
+        assert_eq!(found.items[0].id, b.id, "the exact code comes first");
+        // Editing keeps it.
+        let edited = update(&conn, a.id, &comic("Saga", "1", 499, 0).fields).unwrap();
+        assert_eq!(edited.sku.as_deref(), Some("1"));
+        // The next one follows the highest number, even after gaps.
+        conn.execute("UPDATE products SET sku = '41' WHERE id = ?1", [b.id])
+            .unwrap();
+        let c = create(&conn, &comic("Saga", "3", 399, 1)).unwrap();
+        assert_eq!(c.sku.as_deref(), Some("42"));
+    }
+
+    #[test]
+    fn merch_has_no_isbn_no_preorder_and_books_dont_turn_into_merch() {
+        let conn = open_in_memory().unwrap();
+        let category = tags::ensure(&conn, "category", "Taza").unwrap();
+        let mut cup = comic("Taza", "", 900_000, 1);
+        cup.fields.kind = Kind::Other;
+        cup.fields.tag_ids = vec![category];
+        cup.fields.isbn = Some("9789877245585".into());
+        assert!(
+            create(&conn, &cup)
+                .unwrap_err()
+                .to_string()
+                .contains("ISBN")
+        );
+        cup.fields.isbn = None;
+        cup.fields.barcode = Some("7791234567890".into());
+        let error = create(&conn, &cup).unwrap_err().to_string();
+        assert!(error.contains("código de barras"), "{error}");
+        cup.fields.barcode = None;
+        cup.fields.is_preorder = true;
+        assert!(
+            create(&conn, &cup)
+                .unwrap_err()
+                .to_string()
+                .contains("preventa")
+        );
+        cup.fields.is_preorder = false;
+        create(&conn, &cup).unwrap();
+
+        let book = create(&conn, &comic("Saga", "1", 399, 1)).unwrap();
+        let fields = Fields {
+            isbn: None,
+            ..cup.fields.clone()
+        };
+        let error = update(&conn, book.id, &fields).unwrap_err().to_string();
+        assert!(error.contains("no puede pasar a merch"), "{error}");
+        assert_eq!(get(&conn, book.id).unwrap().kind, Kind::Comic);
     }
 
     #[test]

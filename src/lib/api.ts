@@ -14,6 +14,8 @@ export interface Contributor {
 
 export interface Product {
 	id: number;
+	/** Internal code: a number the app gives each new product. Never typed in; merch has no other code. */
+	sku: string | null;
 	kind: Kind;
 	isbn: string | null;
 	barcode: string | null;

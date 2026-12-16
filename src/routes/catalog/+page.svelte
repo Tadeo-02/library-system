@@ -157,7 +157,7 @@
 			<tbody>
 				{#each rows as p (p.id)}
 					<tr class="clickable" class:selected={selected?.id === p.id} onclick={() => select(p.id)}>
-						<td class="code">{p.isbn ?? p.barcode ?? ''}</td>
+						<td class="code">{p.isbn ?? p.barcode ?? p.sku ?? ''}</td>
 						<td><ProductName product={p} /></td>
 						<td>{seriesLabel(p)}</td>
 						<td class="num">{formatCents(p.price_cents)}</td>

@@ -1,0 +1,58 @@
+# Prices
+
+## Built
+
+1. A price is integer cents, 0 or more.
+2. Every price change is kept in `price_changes` (a trigger writes it). The first price, set when the product is
+   created, is not a change.
+3. A bulk change picks many products and applies one rule, all or nothing, under one `price_change_batches` row:
+   - `set`: new price = value.
+   - `amount`: new price = old + value (value may be negative).
+   - `percent`: new price = old × (1 + value / 10 000). Value in basis points.
+4. A bulk change is refused if any new price would be below 0, or if `percent` lowers by 100 % or more.
+5. Optional rounding: to the nearest multiple of N cents, half away from zero.
+6. A bulk change can be previewed without saving.
+7. Undoing a batch is a new batch with `undoes` set. Prices that changed again after the batch stay, unless the
+   user chooses to overwrite them.
+
+## Who sets prices
+
+- **Books and comics** (`book`, `comic`): the price is the publisher's or importer's retail price (PVP), by law.
+  See below.
+- **Merch** (`other`): the shop sets its own price.
+
+## Book prices by law (Ley 25.542)
+
+The owner decided on 2026-12-16 that the app follows this law. Not legal advice. Checked on 2026-12-16 against
+the original text on argentina.gob.ar. The owner confirmed it is still in force on 2026-12-16. If it is repealed,
+ask the owner before changing these rules.
+
+- The publisher, importer or representative sets one uniform retail price (PVP) for each book (art. 1). The
+  shop doesn't choose it.
+- Discounts on the PVP are capped (art. 4): up to 10 % at book fairs declared of public interest, and to
+  libraries and non-profit cultural institutions. Up to 50 % to the state buying books to give away, but the shop doesn't sell to the state (owner,
+  2026-12-16).
+- Exempt (art. 6): used, antique and collectors' books, numbered limited editions, artistic books, books the
+  publisher declared out of print, and some imported clearance stock.
+- A shop may clear books it bought 18 or more months ago, without advertising it outside the shop (art. 8).
+- The government has tried to repeal this law during 2026.
+- In this app, `book` and `comic` count as books under this law. `other` (merch) doesn't.
+
+### Not built yet
+
+8. A book's price is the publisher's PVP. It is never rounded. A bulk change on books is for typing in the
+   publisher's new prices (e.g. the publisher's own percentage), so rounding is off for `book` and `comic`.
+9. A discount on a book line can be 10 % of its PVP at most. A discount on the whole sale counts against the book
+   lines too: the book part of a sale never gets more than 10 % off in total. The law allows that 10 % only at
+   book fairs and for libraries and non-profit cultural institutions; the app can't know the case, so the clerk
+   is responsible for it.
+10. Used, antique and out-of-print books are exempt, but the app can't tell them apart today. Until it can, the
+    10 % cap applies to every `book` and `comic`.
+
+## Rounding
+
+- There is no legal rule or common convention for how a shop rounds its own prices in Argentina.
+- **The shop rounds its own prices to $100** (`10000` cents). That is merch only. Books are never rounded (rule 8).
+  (Owner, 2026-12-16.) Not built yet: today the rounding step is picked by hand on each bulk change.
+- When change can't be given exactly, the difference must favor the customer (Ley 22.802, art. 9 bis, added by
+  Ley 25.954). If the app ever rounds a cash amount to pay, it rounds **down** for the customer, never up.

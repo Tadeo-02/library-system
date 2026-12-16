@@ -21,6 +21,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0003_spanish_names.sql"),
     include_str!("../../migrations/0004_undo.sql"),
     include_str!("../../migrations/0005_merch_categories.sql"),
+    include_str!("../../migrations/0006_internal_codes.sql"),
 ];
 
 /// Open (or create) the database file and bring its schema up to date.

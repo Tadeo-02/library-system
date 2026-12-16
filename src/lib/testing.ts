@@ -5,6 +5,7 @@ export function testProduct(fields: Partial<Product> = {}): Product {
 	return {
 		id: 1,
 		kind: 'comic',
+		sku: null,
 		isbn: null,
 		barcode: null,
 		title: 'Test',

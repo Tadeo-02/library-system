@@ -1,17 +1,29 @@
 # library-system
 
-Desktop point of sale and inventory for bookstores and comic book shops:
-catalog, stock, prices and sales. Built to run well on low-end PCs.
+A small desktop app to run a bookstore or comic shop counter: sell, keep the catalog and stock, change many
+prices at once, and see the day's sales. It works offline, with no account or subscription, and runs well on an
+old PC.
 
-> Status: sale screen, catalog with stock, bulk price change, daily sales, backups.
-> See the plan in Trailhead, project "Library-Manager".
+It was built for one shop in Argentina, so the app is in Spanish and prices are in pesos.
+
+> **Today it can:** sell (with a barcode scanner), keep the catalog and stock, sell merch, change prices in bulk,
+> show daily sales, undo mistakes and make backups. The plan lives in Trailhead, project "Library-Manager".
 
 ## Keys
 
-The app is in Spanish (Argentina), with prices in pesos.
+Everything has a key, so the clerk rarely needs the mouse.
 
-`F1` Vender (sale) · `F2` Catálogo · `F3` Precios (bulk prices) · `F4` Ventas (sales list) · `F5` Copias (backups) · `F6` Historial (undo) · `F12` Completar venta. A barcode scanner works as
-keyboard input in the Vender screen: scan, and the item goes in the cart.
+| Key   | Screen                       |
+| ----- | ---------------------------- |
+| `F1`  | Vender: the sale screen      |
+| `F2`  | Catálogo: products and stock |
+| `F3`  | Precios: change many prices  |
+| `F4`  | Ventas: the day's sales      |
+| `F5`  | Copias: backups              |
+| `F6`  | Historial: undo              |
+| `F12` | Completar venta              |
+
+A barcode scanner works like a keyboard: on Vender, scan and the item goes in the cart.
 
 ## Stack
 
@@ -131,19 +143,15 @@ makes one at any time, restores one, and can copy each new backup to a second fo
 - `desktop/` — install, update and uninstall scripts for the desktop shortcut.
 - `src-tauri/migrations/` — SQL migrations, applied in order using `PRAGMA user_version`.
 
-## Data rules
+## How the data stays honest
 
-The plan for two PCs sharing one stock (not built yet) is in
-[docs/arquitectura-2-pcs.md](docs/arquitectura-2-pcs.md), in Spanish. The plan for merch (cups, T-shirts, toys) is in
-[docs/merch.md](docs/merch.md), and the open questions for the shop are in
-[docs/preguntas-local.md](docs/preguntas-local.md).
+A few ideas keep the numbers trustworthy:
 
-- Money is integer cents, never floats. `src/lib/money.ts` shows it as pesos and reads `9.000,50`.
-- Text on screen is Spanish; codes in the database stay in English (`src/lib/labels.ts` has their names).
-- Stock only changes through `stock_movements` rows; a trigger keeps `products.stock_qty` in sync.
-- Price changes are kept in `price_changes`; bulk edits share a `price_change_batches` row.
-- Undoing never deletes: it adds an opposite change whose `undoes` points to the first one.
-- ISBNs and barcodes can be shared (variant covers, reprints). Saving a shared code needs a second click, and a
-  scan that finds several products lets the seller pick.
-- `products.authors` is display text, written from `product_contributors`. Change the contributors instead.
-- Migrations are append-only: never edit one that has shipped, add a new file.
+- **Money is counted in whole cents**, so totals never drift.
+- **Stock is a list of movements** (sale, purchase, loss…), so you can always see why the count is what it is.
+- **Nothing is erased.** Undoing a mistake adds the opposite change, and a voided sale stays in the history.
+- **Every price change is kept**, and a bulk change can be undone as a whole.
+
+The full, strict rules are in the wiki: start at [docs/index.md](docs/index.md). Plans still waiting on answers
+from the shop: [merch](docs/merch.md), [two PCs](docs/arquitectura-2-pcs.md) and the
+[questions for the shop](docs/preguntas-local.md) (in Spanish).
