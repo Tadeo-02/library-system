@@ -1,0 +1,16 @@
+# Glossary
+
+| Term (code)                     | On screen             | Meaning                                                                                |
+| ------------------------------- | --------------------- | -------------------------------------------------------------------------------------- |
+| product (`products`)            | Producto              | One sellable item with its own stock and price. Each size or color is its own product. |
+| kind `book` / `comic` / `other` | Libro / Cómic / Merch | The class of a product. `other` is merch: cups, T-shirts, toys.                        |
+| category (tag group `category`) | Categoría             | Merch type: Taza, Remera, Juguete, Figura, Póster, Otro.                               |
+| tag, tag group                  | Etiqueta              | Fixed groups: Tipo, Origen, Marca, Línea, Personaje, Género, Edad, Categoría.          |
+| contributor                     | Autor                 | A person with a role on a product: writer, artist, colorist, cover…                    |
+| variant                         | Variante              | Variant cover, or size/color for merch.                                                |
+| preorder (`is_preorder`)        | Preventa              | A product sold before it arrives. See [stock.md](stock.md).                            |
+| sale, sale item                 | Venta                 | A completed checkout and its lines. Lines keep the title and price of that moment.     |
+| voided sale                     | Venta anulada         | A sale cancelled later. Its stock comes back.                                          |
+| stock movement                  | Movimiento            | One change to a product's stock, with a reason.                                        |
+| price change batch              | Cambio de precios     | One bulk price change: many products, one rule.                                        |
+| backup                          | Copia                 | A copy of the database file.                                                           |
