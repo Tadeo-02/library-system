@@ -41,7 +41,8 @@ impl Kind {
 #[derive(Debug, Clone, Serialize)]
 pub struct Product {
     pub id: i64,
-    /// The shop's own code. Books have it too; merch has no other code.
+    /// The internal code: a number the app gives each product when it is created, never typed.
+    /// Clerks type it to find a product. Merch has no other code.
     pub sku: Option<String>,
     pub kind: Kind,
     pub isbn: Option<String>,
@@ -78,8 +79,6 @@ pub struct Detail {
 #[serde(default)]
 pub struct Fields {
     pub kind: Kind,
-    /// The shop's own code, unique. See `Product::sku`.
-    pub sku: Option<String>,
     pub isbn: Option<String>,
     pub barcode: Option<String>,
     pub title: String,
@@ -208,6 +207,7 @@ pub fn insert(conn: &Connection, p: &NewProduct) -> Result<i64> {
         params![p.fields.kind.as_str(), p.fields.price_cents],
     )?;
     let id = conn.last_insert_rowid();
+    assign_internal_code(conn, id)?;
     write_fields(conn, id, &p.fields)?;
     if p.initial_stock > 0 {
         conn.execute(
@@ -216,6 +216,18 @@ pub fn insert(conn: &Connection, p: &NewProduct) -> Result<i64> {
         )?;
     }
     Ok(id)
+}
+
+/// Give a product the next internal code: one more than the highest numeric code so far.
+fn assign_internal_code(conn: &Connection, id: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE products
+            SET sku = (SELECT CAST(COALESCE(MAX(CAST(sku AS INTEGER)), 0) + 1 AS TEXT)
+                         FROM products WHERE sku GLOB '[0-9]*' AND sku NOT GLOB '*[^0-9]*')
+          WHERE id = ?1",
+        [id],
+    )?;
+    Ok(())
 }
 
 /// Edit a product. Stock is not editable here: use stock movements.
@@ -267,10 +279,6 @@ fn write_fields(conn: &Connection, id: i64, f: &Fields) -> Result<()> {
     if f.kind == Kind::Other && f.is_preorder {
         return Err(Error::Invalid("El merch no puede ser preventa".into()));
     }
-    let sku = blank_to_none(&f.sku).map(clean_code);
-    if let Some(code) = &sku {
-        check_sku_free(conn, id, code)?;
-    }
     if !f.allow_shared_code {
         for code in [&isbn, &barcode].into_iter().flatten() {
             check_not_shared(conn, id, code)?;
@@ -283,7 +291,7 @@ fn write_fields(conn: &Connection, id: i64, f: &Fields) -> Result<()> {
     let authors = contributors::set(conn, id, &f.contributors)?;
     conn.prepare_cached(
         "UPDATE products
-                SET kind = :kind, sku = :sku, isbn = :isbn, barcode = :barcode, title = :title,
+                SET kind = :kind, isbn = :isbn, barcode = :barcode, title = :title,
                     authors = :authors, publisher_id = :publisher_id, series = :series,
                     issue_number = :issue_number, volume = :volume, series_total = :series_total,
                     edition = :edition, variant = :variant, format = :format, pages = :pages,
@@ -294,7 +302,6 @@ fn write_fields(conn: &Connection, id: i64, f: &Fields) -> Result<()> {
     .execute(named_params! {
         ":id": id,
         ":kind": f.kind.as_str(),
-        ":sku": sku,
         ":isbn": isbn,
         ":barcode": barcode,
         ":title": title,
@@ -325,23 +332,6 @@ fn ensure_publisher(conn: &Connection, name: &str) -> Result<i64> {
             r.get(0)
         })?,
     )
-}
-
-/// The shop's own code is unique, unlike ISBNs and barcodes. Hidden products count too.
-fn check_sku_free(conn: &Connection, id: i64, code: &str) -> Result<()> {
-    let other: Option<String> = conn
-        .query_row(
-            "SELECT title FROM products WHERE sku = ?1 AND id <> ?2",
-            params![code, id],
-            |r| r.get(0),
-        )
-        .optional()?;
-    match other {
-        Some(title) => Err(Error::Invalid(format!(
-            "El código interno {code} ya es de \"{title}\". Usar otro"
-        ))),
-        None => Ok(()),
-    }
 }
 
 /// The end of the "shared code" message. The UI looks for it to offer "save anyway".
@@ -593,25 +583,22 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_shop_code_is_unique_and_scans() {
+    fn every_new_product_gets_the_next_internal_code() {
         let conn = open_in_memory().unwrap();
-        let mut a = comic("Saga", "1", 399, 1);
-        a.fields.sku = Some(" A-100 ".into());
-        let a = create(&conn, &a).unwrap();
-        assert_eq!(a.sku.as_deref(), Some("A-100"));
-        assert_eq!(find_by_code(&conn, "A-100").unwrap()[0].id, a.id);
-
-        let mut b = comic("Saga", "2", 399, 1);
-        b.fields.sku = Some("A-100".into());
-        b.fields.allow_shared_code = true; // only ISBNs and barcodes can be shared
-        let error = create(&conn, &b).unwrap_err().to_string();
-        assert!(error.contains("ya es de \"Saga\""), "{error}");
-        // Saving a product again with its own code is fine.
-        let fields = Fields {
-            sku: Some("A-100".into()),
-            ..comic("Saga", "1", 499, 0).fields
-        };
-        assert_eq!(update(&conn, a.id, &fields).unwrap().price_cents, 499);
+        let a = create(&conn, &comic("Saga", "1", 399, 1)).unwrap();
+        let b = create(&conn, &comic("Saga", "2", 399, 1)).unwrap();
+        assert_eq!(a.sku.as_deref(), Some("1"));
+        assert_eq!(b.sku.as_deref(), Some("2"));
+        // A clerk types it to find the product, on the sale screen or in search.
+        assert_eq!(find_by_code(&conn, "2").unwrap()[0].id, b.id);
+        // Editing keeps it.
+        let edited = update(&conn, a.id, &comic("Saga", "1", 499, 0).fields).unwrap();
+        assert_eq!(edited.sku.as_deref(), Some("1"));
+        // The next one follows the highest number, even after gaps.
+        conn.execute("UPDATE products SET sku = '41' WHERE id = ?1", [b.id])
+            .unwrap();
+        let c = create(&conn, &comic("Saga", "3", 399, 1)).unwrap();
+        assert_eq!(c.sku.as_deref(), Some("42"));
     }
 
     #[test]
