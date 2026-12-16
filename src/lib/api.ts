@@ -14,6 +14,8 @@ export interface Contributor {
 
 export interface Product {
 	id: number;
+	/** The shop's own code. Books have it too; merch has no other code. */
+	sku: string | null;
 	kind: Kind;
 	isbn: string | null;
 	barcode: string | null;
@@ -43,6 +45,7 @@ export interface ProductDetail extends Product {
 /** An update replaces every field, so always send them all. */
 export interface ProductFields {
 	kind: Kind;
+	sku: string | null;
 	isbn: string | null;
 	barcode: string | null;
 	title: string;

@@ -104,7 +104,7 @@
 				id="scan"
 				bind:this={scanBox}
 				bind:value={input}
-				placeholder="Código de barras o ISBN, o escribir un título y Enter"
+				placeholder="Código de barras, ISBN o código interno, o escribir un título y Enter"
 				autocomplete="off"
 				autofocus
 			/>
@@ -145,7 +145,7 @@
 			{#if last}
 				<div class="stage-meta">
 					<span class="label">Último producto</span>
-					<span class="stage-code">{last.isbn ?? last.barcode ?? ''}</span>
+					<span class="stage-code">{last.isbn ?? last.barcode ?? last.sku ?? ''}</span>
 				</div>
 				<div class="stage-title">
 					<strong>{last.title}</strong>
@@ -184,7 +184,7 @@
 			<tbody>
 				{#each cart as l (l.product.id)}
 					<tr class:selected={last?.id === l.product.id}>
-						<td class="code">{l.product.isbn ?? l.product.barcode ?? ''}</td>
+						<td class="code">{l.product.isbn ?? l.product.barcode ?? l.product.sku ?? ''}</td>
 						<td>
 							<ProductName product={l.product} />
 							{#if l.qty > l.product.stock_qty}

@@ -41,6 +41,8 @@ impl Kind {
 #[derive(Debug, Clone, Serialize)]
 pub struct Product {
     pub id: i64,
+    /// The shop's own code. Books have it too; merch has no other code.
+    pub sku: Option<String>,
     pub kind: Kind,
     pub isbn: Option<String>,
     pub barcode: Option<String>,
@@ -76,6 +78,8 @@ pub struct Detail {
 #[serde(default)]
 pub struct Fields {
     pub kind: Kind,
+    /// The shop's own code, unique. See `Product::sku`.
+    pub sku: Option<String>,
     pub isbn: Option<String>,
     pub barcode: Option<String>,
     pub title: String,
@@ -108,7 +112,7 @@ pub struct NewProduct {
 }
 
 const COLUMNS: &str = "p.id, p.kind, p.isbn, p.barcode, p.title, p.authors, pub.name, p.series,
-     p.issue_number, p.volume, p.edition, p.variant, p.is_preorder, p.price_cents, p.stock_qty";
+     p.issue_number, p.volume, p.edition, p.variant, p.is_preorder, p.price_cents, p.stock_qty, p.sku";
 const FROM: &str = "products p LEFT JOIN publishers pub ON pub.id = p.publisher_id";
 
 fn from_row(r: &Row) -> rusqlite::Result<Product> {
@@ -128,6 +132,7 @@ fn from_row(r: &Row) -> rusqlite::Result<Product> {
         is_preorder: r.get(12)?,
         price_cents: r.get(13)?,
         stock_qty: r.get(14)?,
+        sku: r.get(15)?,
     })
 }
 
@@ -216,7 +221,12 @@ pub fn insert(conn: &Connection, p: &NewProduct) -> Result<i64> {
 /// Edit a product. Stock is not editable here: use stock movements.
 pub fn update(conn: &Connection, id: i64, fields: &Fields) -> Result<Product> {
     let tx = conn.unchecked_transaction()?;
-    get(&tx, id)?; // not found
+    let old = get(&tx, id)?;
+    if old.kind != Kind::Other && fields.kind == Kind::Other {
+        return Err(Error::Invalid(
+            "Un libro o cómic no puede pasar a merch. Cargar el merch como producto nuevo".into(),
+        ));
+    }
     write_fields(&tx, id, fields)?;
     tx.commit()?;
     get(conn, id)
@@ -249,6 +259,18 @@ fn write_fields(conn: &Connection, id: i64, f: &Fields) -> Result<()> {
     }
     let isbn = checked_code(&f.isbn)?;
     let barcode = checked_code(&f.barcode)?;
+    if f.kind == Kind::Other && isbn.is_some() {
+        return Err(Error::Invalid(
+            "El merch no lleva ISBN. Usar el código interno".into(),
+        ));
+    }
+    if f.kind == Kind::Other && f.is_preorder {
+        return Err(Error::Invalid("El merch no puede ser preventa".into()));
+    }
+    let sku = blank_to_none(&f.sku).map(clean_code);
+    if let Some(code) = &sku {
+        check_sku_free(conn, id, code)?;
+    }
     if !f.allow_shared_code {
         for code in [&isbn, &barcode].into_iter().flatten() {
             check_not_shared(conn, id, code)?;
@@ -261,7 +283,7 @@ fn write_fields(conn: &Connection, id: i64, f: &Fields) -> Result<()> {
     let authors = contributors::set(conn, id, &f.contributors)?;
     conn.prepare_cached(
         "UPDATE products
-                SET kind = :kind, isbn = :isbn, barcode = :barcode, title = :title,
+                SET kind = :kind, sku = :sku, isbn = :isbn, barcode = :barcode, title = :title,
                     authors = :authors, publisher_id = :publisher_id, series = :series,
                     issue_number = :issue_number, volume = :volume, series_total = :series_total,
                     edition = :edition, variant = :variant, format = :format, pages = :pages,
@@ -272,6 +294,7 @@ fn write_fields(conn: &Connection, id: i64, f: &Fields) -> Result<()> {
     .execute(named_params! {
         ":id": id,
         ":kind": f.kind.as_str(),
+        ":sku": sku,
         ":isbn": isbn,
         ":barcode": barcode,
         ":title": title,
@@ -302,6 +325,23 @@ fn ensure_publisher(conn: &Connection, name: &str) -> Result<i64> {
             r.get(0)
         })?,
     )
+}
+
+/// The shop's own code is unique, unlike ISBNs and barcodes. Hidden products count too.
+fn check_sku_free(conn: &Connection, id: i64, code: &str) -> Result<()> {
+    let other: Option<String> = conn
+        .query_row(
+            "SELECT title FROM products WHERE sku = ?1 AND id <> ?2",
+            params![code, id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match other {
+        Some(title) => Err(Error::Invalid(format!(
+            "El código interno {code} ya es de \"{title}\". Usar otro"
+        ))),
+        None => Ok(()),
+    }
 }
 
 /// The end of the "shared code" message. The UI looks for it to offer "save anyway".
@@ -335,7 +375,7 @@ pub fn find_by_code(conn: &Connection, code: &str) -> Result<Vec<Product>> {
     }
     let mut stmt = conn.prepare(&format!(
         "SELECT {COLUMNS} FROM {FROM}
-          WHERE p.active = 1 AND (p.isbn = ?1 OR p.barcode = ?1)
+          WHERE p.active = 1 AND (p.isbn = ?1 OR p.barcode = ?1 OR p.sku = ?1)
           ORDER BY p.title COLLATE NOCASE, p.id"
     ))?;
     let rows = stmt.query_map([code], from_row)?;
@@ -394,7 +434,8 @@ pub struct Page {
 
 const MATCHES: &str = "p.active = 1
     AND (:q = '' OR p.title LIKE :like ESCAPE '\\' OR p.authors LIKE :like ESCAPE '\\'
-         OR p.series LIKE :like ESCAPE '\\' OR p.isbn = :code OR p.barcode = :code)
+         OR p.series LIKE :like ESCAPE '\\' OR p.isbn = :code OR p.barcode = :code
+         OR p.sku = :code)
     AND (:kind IS NULL OR p.kind = :kind)
     AND (:price IS NULL OR p.price_cents = :price)
     AND (:publisher IS NULL OR p.publisher_id = :publisher)
@@ -549,6 +590,63 @@ pub(crate) mod tests {
 
     fn titles(page: &Page) -> Vec<&str> {
         page.items.iter().map(|p| p.title.as_str()).collect()
+    }
+
+    #[test]
+    fn the_shop_code_is_unique_and_scans() {
+        let conn = open_in_memory().unwrap();
+        let mut a = comic("Saga", "1", 399, 1);
+        a.fields.sku = Some(" A-100 ".into());
+        let a = create(&conn, &a).unwrap();
+        assert_eq!(a.sku.as_deref(), Some("A-100"));
+        assert_eq!(find_by_code(&conn, "A-100").unwrap()[0].id, a.id);
+
+        let mut b = comic("Saga", "2", 399, 1);
+        b.fields.sku = Some("A-100".into());
+        b.fields.allow_shared_code = true; // only ISBNs and barcodes can be shared
+        let error = create(&conn, &b).unwrap_err().to_string();
+        assert!(error.contains("ya es de \"Saga\""), "{error}");
+        // Saving a product again with its own code is fine.
+        let fields = Fields {
+            sku: Some("A-100".into()),
+            ..comic("Saga", "1", 499, 0).fields
+        };
+        assert_eq!(update(&conn, a.id, &fields).unwrap().price_cents, 499);
+    }
+
+    #[test]
+    fn merch_has_no_isbn_no_preorder_and_books_dont_turn_into_merch() {
+        let conn = open_in_memory().unwrap();
+        let category = tags::ensure(&conn, "category", "Taza").unwrap();
+        let mut cup = comic("Taza", "", 900_000, 1);
+        cup.fields.kind = Kind::Other;
+        cup.fields.tag_ids = vec![category];
+        cup.fields.isbn = Some("9789877245585".into());
+        assert!(
+            create(&conn, &cup)
+                .unwrap_err()
+                .to_string()
+                .contains("ISBN")
+        );
+        cup.fields.isbn = None;
+        cup.fields.is_preorder = true;
+        assert!(
+            create(&conn, &cup)
+                .unwrap_err()
+                .to_string()
+                .contains("preventa")
+        );
+        cup.fields.is_preorder = false;
+        create(&conn, &cup).unwrap();
+
+        let book = create(&conn, &comic("Saga", "1", 399, 1)).unwrap();
+        let fields = Fields {
+            isbn: None,
+            ..cup.fields.clone()
+        };
+        let error = update(&conn, book.id, &fields).unwrap_err().to_string();
+        assert!(error.contains("no puede pasar a merch"), "{error}");
+        assert_eq!(get(&conn, book.id).unwrap().kind, Kind::Comic);
     }
 
     #[test]
