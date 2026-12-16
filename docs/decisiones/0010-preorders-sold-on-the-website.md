@@ -1,7 +1,6 @@
 # 0010 Preorders are sold on the website; the app records the pickup
 
-Status: accepted (owner, 2026-12-16), except the `web` payment method (sales rule 25, proposed) and invoicing
-(to confirm with the accountant). Not built. Replaces 0008.
+Status: accepted (owner, 2026-12-16), except invoicing (to confirm with the accountant). Not built. Replaces 0008.
 
 **Context.** Preorders are sold and prepaid on the shop's website, which has its own system and doesn't sync
 with the app. At the counter the shop only makes the invoice. (Owner, 2026-12-16.) Decision 0008 assumed the
@@ -12,7 +11,7 @@ preorder was sold and paid in the app.
 - The app doesn't record the preorder or its payment: that stays in the website's system.
 - When the copies arrive, the shop loads them as a `purchase`, like any other stock, and turns off
   `is_preorder`.
-- When the customer picks up the copy, the clerk makes a sale in the app. Stock goes down. Proposed: it uses a
+- When the customer picks up the copy, the clerk makes a sale in the app. Stock goes down. It uses a
   new payment method, `web` ("Web (ya pagado)"), so the money is not counted as money in the drawer.
 - Each line takes the price the product had on the day the customer paid on the website: the clerk enters that
   day, as with fair sales (sales rule 20). (Owner, 2026-12-16.)

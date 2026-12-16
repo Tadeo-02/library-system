@@ -39,7 +39,7 @@
     used two methods, all of it goes back by one of them, picked at the time of the return. The app only records
     the method; it doesn't check it against cash in the drawer. (Owner, 2026-12-16.)
 
-Methods today: `cash` Efectivo, `card` Tarjeta, `transfer` Transferencia, `other` Otro. Proposed: `web`
+Methods today: `cash` Efectivo, `card` Tarjeta, `transfer` Transferencia, `other` Otro. Not built yet: `web`
 "Web (ya pagado)", for preorders paid on the website (rule 25).
 
 ## Online mode (not built yet)
@@ -101,10 +101,10 @@ Decision: [0010](../decisiones/0010-preorders-sold-on-the-website.md).
 24. A preorder paid on the website is sold in the app when the customer picks it up. Each line takes the price
     of the day the customer paid on the website: the clerk enters that day, and the app gets the price from the
     price history, as in rule 20, with the same discounts and book cap. (Owner, 2026-12-16.)
-25. **Proposed, waiting for the owner's OK:**
+25. (Owner, 2026-12-16.)
     - The sale uses a new payment method, `web` ("Web (ya pagado)"), and never a second method (rule 10).
     - It counts on the pickup day, but its money is not money in the drawer: day totals show `web` apart.
     - Voiding it or returning part of it gives the stock back as usual. The money goes back through the
-      website, not the drawer: the app only records it under `web` (rule 13).
+      website, not the drawer: by rule 13 the same method is `web`, and the app only records it.
 
 See [open-questions.md](open-questions.md) for what is still unknown.

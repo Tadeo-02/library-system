@@ -48,14 +48,14 @@ Decision: [0009](../decisiones/0009-online-database-offline-sales.md).
 
 ## Purchases (not built yet)
 
-12. A `purchase` can carry the cost paid, besides the note. That is enough for something bought from a private
+12. A `purchase` carries the cost paid (required, rule 13), besides the note. That is enough for something bought from a private
     person ("por particular"). A purchase of an item later sold at a fair can be loaded with its real, earlier
     date (sales rule 18). (Owner, 2026-12-16.)
 13. The cost of a purchase stays on the purchase only: it never changes the product's cost (`cost_cents`).
     The clerk types the cost per unit or the total, whichever they have, and the app works out the other. The
     app stores the total, which is always exact; the cost per unit is shown worked out from it. (The owner left
-    this to us, 2026-12-16.) It needs a new column in `stock_movements` (a migration). Still open: whether it can be left
-    empty.
+    this to us, 2026-12-16.) The cost is required: a purchase without it is not saved. (Owner, 2026-12-16.) It
+    needs a new column in `stock_movements` (a migration).
 
 ## Counting stock in online mode (not built yet)
 
