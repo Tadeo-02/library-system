@@ -7,17 +7,16 @@ mismo stock, copias e historial que el resto.
 
 ## Qué ya funciona
 
-- Un producto puede ser de clase **Otro**. Se busca, se vende, tiene stock y precio como cualquier otro.
-- Las etiquetas sirven para merch: **Marca** (DC, Marvel), **Personaje** (Batman) y **Tipo**.
-- La base de datos ya tiene lugar para un **código interno** (`sku`) y el **costo** (`cost_cents`), pero ninguna
-  pantalla los usa todavía.
+- Clase **Merch**, con **Categoría** obligatoria (la lista se puede ampliar), **Marca** y **Personaje** (HU-33).
+- Ficha corta: título, precio, stock, código interno, variante y etiquetas.
+- **Código interno** para todo producto: único, se escanea y se busca. El merch no tiene ISBN ni código de barras.
+- El merch no puede ser preventa, y un libro o cómic no puede pasar a merch.
+- La base de datos ya tiene lugar para el **costo** (`cost_cents`), pero ninguna pantalla lo usa todavía.
 
 ## Qué falta
 
 | Falta                       | Por qué importa                                                                                            |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Ficha simple para merch     | La ficha pide ISBN, serie, tomo y páginas. Para una taza sobra todo eso y hace lento cargar.               |
-| Categoría                   | Taza, remera, juguete, figura, póster… "Otro" no alcanza para buscar ni para ver ventas.                   |
 | Talles y colores            | Una remera en S, M y L son tres stocks distintos. Hay que cargarlas rápido y verlas juntas.                |
 | Códigos propios y etiquetas | Mucho merch no trae código. Sin código, en caja hay que buscarlo a mano.                                   |
 | Costo y margen              | El merch se suele poner a precio desde el costo. Sirve también para saber cuánto deja.                     |
@@ -35,8 +34,8 @@ mismo stock, copias e historial que el resto.
 - **Talles y colores:** cada combinación es un producto propio, con su stock y su código, y el talle o color en el
   campo `variant`, que ya existe. Un botón **Agregar talles** crea varios de una vez desde uno ("Remera Batman" →
   S, M, L, XL). En las listas se ven juntos.
-- **Código interno:** si no trae código, la app genera uno corto al guardar (por ejemplo `M000123`). Se puede escanear
-  como cualquier otro y se imprime en etiquetas.
+- **Código interno:** ya existe y se escanea. Falta saber su formato y si la app lo genera o lo pone el local
+  (ver `docs/negocio/open-questions.md`). Se imprime en etiquetas.
 - **Etiquetas:** una hoja A4 con etiquetas (título, precio, código de barras) para imprimir en una impresora común.
   Impresora de etiquetas, solo si el local tiene una.
 - **Costo y margen:** costo en la ficha, y en **Precios** un modo nuevo: "precio = costo + %". Se puede ver el margen.

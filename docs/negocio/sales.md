@@ -23,9 +23,9 @@
 9. **Discount per line**, besides the discount on the whole sale. A line discount is in cents, from 0 up to that
    line's total. Merch has no cap. Books and comics are capped at 10 % by law, counting both discounts: see
    rule 9 in [prices.md](prices.md). Today's sale discount doesn't check this yet.
-10. **Two payment methods in one sale, at most.** The parts must add up to the total exactly. Change is given
-    only from cash, so only the cash part can be more than what it pays. Today a sale has one `payment_method`.
-    (Owner, 2026-12-16.)
+10. **Two payment methods in one sale, at most.** The two parts add up to the total exactly: the clerk balances
+    them with the digital method (card or transfer). Change, if any, is given only in cash and is not part of
+    the split. Today a sale has one `payment_method`. (Owner, 2026-12-16.)
 11. There are no surcharges (no extra for card, no cash discount built in).
 12. **Returning part of a sale.** A customer can return one or more items of a sale, and the rest of the sale
     stays. Voiding the whole sale (rule 7) is still possible. A return gives back the stock of the returned
