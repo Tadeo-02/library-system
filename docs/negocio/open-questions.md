@@ -10,10 +10,12 @@ Questions 4–17 (Windows version, invoicing, merch). That file stays until they
 
 - **Who hosts the online database, and what it costs per month.** Not talked about with the client yet. Needed
   before online mode is turned on (decision 0009).
-- **Purchase cost** (HU-38): per unit or total, and optional or not (stock rule 13).
-- **Preorders are sold on a website** with its own system, which doesn't sync with the app (owner, 2026-12-16).
-  Decision 0008 and stock rules 7–9 say the shop loads a preorder as a `purchase` and sells it as a normal sale
-  in the app. Which one holds, and how a web preorder reaches the app's stock, is not known.
+- **Purchase cost** (HU-38): whether it can be left empty (stock rule 13).
+- **Invoicing preorders** (decision 0010): the owner thinks the invoice is made when the customer pays on the
+  website, which can be weeks before pickup. To confirm with the accountant. If so, the app never invoices a
+  `web` sale. If the accountant says it is made at pickup, the app invoices it then, and the 5-day limit below
+  doesn't bite.
+- **The `web` payment method** (sales rule 25): proposed, waiting for the owner's OK.
 - **Invoicing, for the accountant** (HU-04). The owner's idea: sales made offline get their invoice when the
   connection returns, and fair sales maybe aren't invoiced. What was found on 2026-12-16, to check with the
   accountant, not legal advice:

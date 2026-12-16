@@ -9,7 +9,8 @@
 | tag, tag group                  | Etiqueta              | Fixed groups: Tipo, Origen, Marca, Línea, Personaje, Género, Edad, Categoría.          |
 | contributor                     | Autor                 | A person with a role on a product: writer, artist, colorist, cover…                    |
 | variant                         | Variante              | Variant cover, or size/color for merch.                                                |
-| preorder (`is_preorder`)        | Preventa              | A product sold before it arrives. See [stock.md](stock.md).                            |
+| preorder (`is_preorder`)        | Preventa              | Sold and prepaid on the website before it arrives. See [stock.md](stock.md).           |
+| payment method `web`            | Web (ya pagado)       | A preorder paid on the website, sold at pickup. Not drawer money. Proposed.            |
 | sale, sale item                 | Venta                 | A completed checkout and its lines. Lines keep the title and price of that moment.     |
 | voided sale                     | Venta anulada         | A sale cancelled later. Its stock comes back.                                          |
 | stock movement                  | Movimiento            | One change to a product's stock, with a reason.                                        |

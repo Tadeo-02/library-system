@@ -23,14 +23,16 @@
 
 ## Preorders
 
-Decision: [0008](../decisiones/0008-preorders-share-product-stock.md).
+Decision: [0010](../decisiones/0010-preorders-sold-on-the-website.md), which replaces 0008. Not built yet: today
+the app still follows 0008.
 
-7. A preorder product uses its normal stock. The shop loads the copies it expects (a `purchase`), and the
-   customer pays the full price as a normal sale. There are no deposits (seña).
-8. When the copies arrive, the shop turns off `is_preorder`. If fewer or more arrive, they fix it with an
-   adjustment or a loss.
-9. The app doesn't track who prepaid a preorder or whether they took their copy. The shop doesn't need it.
-   (Owner, 2026-12-16.)
+7. Preorders are sold and prepaid on the shop's website, which doesn't sync with the app. At the counter the shop
+   only makes the invoice. There are no deposits (seña). (Owner, 2026-12-16.) So the app doesn't record the
+   preorder or its payment, and who prepaid is tracked by the website.
+8. When the copies arrive, the shop loads them as a `purchase` and turns off `is_preorder`. A preorder product
+   never has stock for copies that haven't arrived. `is_preorder` is only a label in the catalog.
+9. When the customer picks up the copy, the clerk sells it in the app at the price of the day the customer paid
+   on the website ([sales.md](sales.md) rules 24 and 25).
 
 ## Online mode (not built yet)
 
@@ -50,8 +52,10 @@ Decision: [0009](../decisiones/0009-online-database-offline-sales.md).
     person ("por particular"). A purchase of an item later sold at a fair can be loaded with its real, earlier
     date (sales rule 18). (Owner, 2026-12-16.)
 13. The cost of a purchase stays on the purchase only: it never changes the product's cost (`cost_cents`).
-    (Owner, 2026-12-16.) **Proposed, waiting for the owner's OK:** the cost is per unit and optional. It needs a
-    new column in `stock_movements` (a migration).
+    The clerk types the cost per unit or the total, whichever they have, and the app works out the other. The
+    app stores the total, which is always exact; the cost per unit is shown worked out from it. (The owner left
+    this to us, 2026-12-16.) It needs a new column in `stock_movements` (a migration). Still open: whether it can be left
+    empty.
 
 ## Counting stock in online mode (not built yet)
 

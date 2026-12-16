@@ -9,8 +9,9 @@
    short, nothing is saved. In online mode, see rules 14 and 16.
 4. Prices come from the product as it was when the sale really happened. At the counter, that is the moment of
    the sale. The sale keeps the title and unit price of each line, so later price changes never change old
-   sales. Not built yet: a sale made offline uses the PC's copy (rule 16), and a sale loaded late uses that
-   day's price (rule 20). (Owner, 2026-12-16.)
+   sales. Not built yet: a sale made offline uses the PC's copy (rule 16), a sale loaded late uses that day's
+   price (rule 20), and a preorder picked up uses the price of the day it was paid on the website (rule 24).
+   (Owner, 2026-12-16.)
 5. `total = subtotal − discount`. The sale discount is an amount in cents, from 0 up to the subtotal.
 6. Each sale is a whole: the sale, its lines and its stock movements (`reason = 'sale'`) are saved in one
    transaction.
@@ -38,7 +39,8 @@
     used two methods, all of it goes back by one of them, picked at the time of the return. The app only records
     the method; it doesn't check it against cash in the drawer. (Owner, 2026-12-16.)
 
-Methods today: `cash` Efectivo, `card` Tarjeta, `transfer` Transferencia, `other` Otro.
+Methods today: `cash` Efectivo, `card` Tarjeta, `transfer` Transferencia, `other` Otro. Proposed: `web`
+"Web (ya pagado)", for preorders paid on the website (rule 25).
 
 ## Online mode (not built yet)
 
@@ -64,7 +66,8 @@ Fairs happen without the system. The shop writes the sales down and loads them d
 17. A sale can be loaded with an earlier date: the day it was really made. It counts on that day. Fair sales are
     normal sales and are not shown apart. (Owner, 2026-12-16.)
 18. Loading with an earlier date is only for this case: fair sales, and the purchases of items sold there
-    (stock rule 12). Nothing beyond. (Owner, 2026-12-16.)
+    (stock rule 12). Nothing beyond. (Owner, 2026-12-16.) The payment day of rule 24 is not a sale date: it
+    only picks the price.
 19. The sale also keeps when it was loaded. The sales lists show "Cargada el …" next to it, so a day's total
     that changed later can be explained. (Owner, 2026-12-16.)
 20. Each line takes the price the product had when the sale was made (rule 4): a fair is like a PC without a
@@ -90,5 +93,18 @@ To build it, `sales` needs a migration: the day the sale happened, apart from wh
 23. Each share is rounded down to the cent, and the cents left over go one by one to the largest lines, so the
     shares add up to the discount exactly. Returning part of a line gives back its share per unit, worked out
     the same way. (Owner, 2026-12-16.)
+
+## Preorders picked up (not built yet)
+
+Decision: [0010](../decisiones/0010-preorders-sold-on-the-website.md).
+
+24. A preorder paid on the website is sold in the app when the customer picks it up. Each line takes the price
+    of the day the customer paid on the website: the clerk enters that day, and the app gets the price from the
+    price history, as in rule 20, with the same discounts and book cap. (Owner, 2026-12-16.)
+25. **Proposed, waiting for the owner's OK:**
+    - The sale uses a new payment method, `web` ("Web (ya pagado)"), and never a second method (rule 10).
+    - It counts on the pickup day, but its money is not money in the drawer: day totals show `web` apart.
+    - Voiding it or returning part of it gives the stock back as usual. The money goes back through the
+      website, not the drawer: the app only records it under `web` (rule 13).
 
 See [open-questions.md](open-questions.md) for what is still unknown.
