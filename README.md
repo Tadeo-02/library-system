@@ -1,8 +1,8 @@
 # library-system
 
 A small desktop app to run a bookstore or comic shop counter: sell, keep the catalog and stock, change many
-prices at once, and see the day's sales. It works offline, with no account or subscription, and runs well on an
-old PC.
+prices at once, and see the day's sales. It works offline and runs well on an old PC. Two PCs can later share
+one database on the internet (see [the plan](docs/arquitectura-2-pcs.md)).
 
 It was built for one shop in Argentina, so the app is in Spanish and prices are in pesos.
 
@@ -152,6 +152,6 @@ A few ideas keep the numbers trustworthy:
 - **Nothing is erased.** Undoing a mistake adds the opposite change, and a voided sale stays in the history.
 - **Every price change is kept**, and a bulk change can be undone as a whole.
 
-The full, strict rules are in the wiki: start at [docs/index.md](docs/index.md). Plans still waiting on answers
-from the shop: [merch](docs/merch.md), [two PCs](docs/arquitectura-2-pcs.md) and the
+The full, strict rules are in the wiki: start at [docs/index.md](docs/index.md). Plans: [merch](docs/merch.md), still
+waiting on answers from the shop, [two PCs online](docs/arquitectura-2-pcs.md), and the
 [questions for the shop](docs/preguntas-local.md) (in Spanish).

@@ -47,7 +47,9 @@ ask the owner before changing these rules.
    book fairs and for libraries and non-profit cultural institutions; the app can't know the case, so the clerk
    is responsible for it.
 10. Used, antique and out-of-print books are exempt, but the app can't tell them apart today. Until it can, the
-    10 % cap applies to every `book` and `comic`.
+    10 % cap applies to every `book` and `comic`. This doesn't get in the way: used books are loaded as their own
+    products, apart from the publisher's (they are bought because the publisher no longer has them), and they
+    never carry a discount. (Owner, 2026-12-16.)
 
 ## Rounding
 

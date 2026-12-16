@@ -6,14 +6,15 @@
 2. Stock never goes below zero, by any path: sale, manual change or undo.
 3. Reasons and their sign:
 
-   | Reason       | On screen  | Sign   | Who writes it              |
-   | ------------ | ---------- | ------ | -------------------------- |
-   | `initial`    | Inicial    | +      | creating a product         |
-   | `purchase`   | Compra     | +      | by hand                    |
-   | `return`     | Devolución | +      | by hand, or voiding a sale |
-   | `adjustment` | Ajuste     | + or − | by hand                    |
-   | `loss`       | Pérdida    | −      | by hand                    |
-   | `sale`       | Venta      | −      | a sale                     |
+   | Reason            | On screen         | Sign   | Who writes it                                   |
+   | ----------------- | ----------------- | ------ | ----------------------------------------------- |
+   | `initial`         | Inicial           | +      | creating a product                              |
+   | `purchase`        | Compra            | +      | by hand                                         |
+   | `return`          | Devolución        | +      | by hand, or voiding a sale                      |
+   | `adjustment`      | Ajuste            | + or − | by hand                                         |
+   | `loss`            | Pérdida           | −      | by hand                                         |
+   | `sale`            | Venta             | −      | a sale                                          |
+   | `auto_adjustment` | Ajuste automático | +      | the app: rule 10, sales rule 21 (not built yet) |
 
 4. A movement is never 0.
 5. Undoing a manual movement adds the opposite one, with `undoes` set. Each one can be undone once. Sale
@@ -30,6 +31,33 @@ Decision: [0008](../decisiones/0008-preorders-share-product-stock.md).
    adjustment or a loss.
 9. The app doesn't track who prepaid a preorder or whether they took their copy. The shop doesn't need it.
    (Owner, 2026-12-16.)
+
+## Online mode (not built yet)
+
+Decision: [0009](../decisiones/0009-online-database-offline-sales.md).
+
+10. A sale made without a connection can reach the server when its stock is already short, because the other PC
+    sold too, or because the PC's copy was wrong (sales rule 14). The item was in the clerk's hand, so the count
+    was wrong. The server first adds an `auto_adjustment` ("Ajuste automático") for the missing quantity, then
+    saves the sale. Stock stays at 0 or more (rule 2). It has its own reason so the history tells it apart from
+    a correction by hand; adding it to the `reason` check needs a migration. (Owner, 2026-12-16.)
+11. Its note is `Venta sin conexión: faltaba stock`. It can't be undone by hand, like a sale's movements. Voiding
+    the sale gives the stock back as usual (sales rule 7). (Owner, 2026-12-16.)
+
+## Purchases (not built yet)
+
+12. A `purchase` can carry the cost paid, besides the note. That is enough for something bought from a private
+    person ("por particular"). A purchase of an item later sold at a fair can be loaded with its real, earlier
+    date (sales rule 18). (Owner, 2026-12-16.)
+13. The cost of a purchase stays on the purchase only: it never changes the product's cost (`cost_cents`).
+    (Owner, 2026-12-16.) **Proposed, waiting for the owner's OK:** the cost is per unit and optional. It needs a
+    new column in `stock_movements` (a migration).
+
+## Counting stock in online mode (not built yet)
+
+14. The server knows when each PC last synced. Before a stock change by hand, if another PC hasn't synced in the
+    last 10 minutes, the app warns that it may have sales not sent yet, so a count made now can end up off by
+    those sales. It warns; it doesn't block. (Owner, 2026-12-16.)
 
 ## Not used
 

@@ -6,15 +6,17 @@
    break invoicing. (Owner, 2026-12-16.)
 2. A sale needs at least one line, and each line a quantity of 1 or more.
 3. A sale can't take more than the stock. The same product twice in the cart counts together. If any line is
-   short, nothing is saved.
-4. Prices come from the product at the moment of the sale. The sale keeps the title and unit price of each line,
-   so later price changes never change old sales.
+   short, nothing is saved. In online mode, see rules 14 and 16.
+4. Prices come from the product as it was when the sale really happened. At the counter, that is the moment of
+   the sale. The sale keeps the title and unit price of each line, so later price changes never change old
+   sales. Not built yet: a sale made offline uses the PC's copy (rule 16), and a sale loaded late uses that
+   day's price (rule 20). (Owner, 2026-12-16.)
 5. `total = subtotal − discount`. The sale discount is an amount in cents, from 0 up to the subtotal.
 6. Each sale is a whole: the sale, its lines and its stock movements (`reason = 'sale'`) are saved in one
    transaction.
 7. A sale can be voided on any day, not only today. Voiding sets `status = 'voided'` and gives back exactly the
    stock the sale took (`reason = 'return'`, same `sale_id`). A sale is voided once only. The sale is never
-   deleted.
+   deleted. After a partial return, see rule 12.
 8. The sales day is the calendar day in local time. The shop never stays open past midnight, and there is no
    cash register closing (cierre de caja).
 
@@ -30,11 +32,63 @@
 12. **Returning part of a sale.** A customer can return one or more items of a sale, and the rest of the sale
     stays. Voiding the whole sale (rule 7) is still possible. A return gives back the stock of the returned
     items only (`reason = 'return'`, same `sale_id`), never more than was sold, and never deletes the sale.
-    (Owner, 2026-12-16.)
+    (Owner, 2026-12-16.) After a partial return, voiding the sale gives back only what is still out: the stock
+    and the money not returned yet. (Owner, 2026-12-16.)
 13. Money for a return goes back by the same method the sale was paid with. (Owner, 2026-12-16.) If the sale
     used two methods, all of it goes back by one of them, picked at the time of the return. The app only records
     the method; it doesn't check it against cash in the drawer. (Owner, 2026-12-16.)
 
 Methods today: `cash` Efectivo, `card` Tarjeta, `transfer` Transferencia, `other` Otro.
+
+## Online mode (not built yet)
+
+Decision: [0009](../decisiones/0009-online-database-offline-sales.md).
+
+14. A PC checks stock (rule 3) and takes prices (rule 4) from its own copy, less the sales still waiting in its
+    queue. Without a connection, a sale may take more than the copy shows: the copy can be behind or wrong, and
+    the item is in the clerk's hand. Stock rule 10 fixes the count when the sale reaches the server. Products
+    not in the catalog still can't be sold (rule 1). The PC warns "El sistema dice que no hay stock. ¿Vender
+    igual?" and the clerk confirms. (Owner, 2026-12-16.)
+15. Without a connection, the PC can only sell. Voiding (rule 7), returns (rule 12) and every change to products,
+    prices or stock need the connection. The screen says so and asks to try again when it is back. Before any
+    other change, the PC sends its queue, so a sale always reaches the server before it can be voided or
+    returned. (Owner, 2026-12-16.)
+16. The server never refuses a sale made offline: it already happened. Missing stock follows stock rule 10. Its
+    prices are the ones the PC had when the sale was made (rule 4).
+
+## Sales made away from the shop (not built yet)
+
+Fairs happen without the system. The shop writes the sales down and loads them days later, back at the shop.
+(Owner, 2026-12-16.)
+
+17. A sale can be loaded with an earlier date: the day it was really made. It counts on that day. Fair sales are
+    normal sales and are not shown apart. (Owner, 2026-12-16.)
+18. Loading with an earlier date is only for this case: fair sales, and the purchases of items sold there
+    (stock rule 12). Nothing beyond. (Owner, 2026-12-16.)
+19. The sale also keeps when it was loaded. The sales lists show "Cargada el …" next to it, so a day's total
+    that changed later can be explained. (Owner, 2026-12-16.)
+20. Each line takes the price the product had when the sale was made (rule 4): a fair is like a PC without a
+    connection. The app gets it from the price history for that day. A product created after that day takes its
+    first price. Discounts work as usual, with the book cap of [prices.md](prices.md) rule 9. (Owner,
+    2026-12-16.)
+21. (Owner, 2026-12-16.)
+    - The date can't be in the future.
+    - The sale's stock movements carry the sale's date too. Other movements and price changes never take an
+      earlier date, except the purchases of rule 18.
+    - Stock is checked when the sale is loaded. If it is short, the copies were sold anyway: the app first adds
+      an `auto_adjustment` for the missing quantity, with the note `Venta cargada tarde: faltaba stock`, then
+      saves the sale. This works in Local mode too, not only online (stock rule 10 is for online mode).
+
+To build it, `sales` needs a migration: the day the sale happened, apart from when it was loaded. Today
+`created_at` is UTC, and rule 8 counts by the local day.
+
+## Discount on the whole sale (not built yet)
+
+22. The sale discount is spread over the lines by the same percentage: each line's share is
+    `discount × line total ÷ subtotal`. A return gives back the line's price less its share (rule 12), and the
+    shares of book lines count against the book cap ([prices.md](prices.md) rule 9). (Owner, 2026-12-16.)
+23. Each share is rounded down to the cent, and the cents left over go one by one to the largest lines, so the
+    shares add up to the discount exactly. Returning part of a line gives back its share per unit, worked out
+    the same way. (Owner, 2026-12-16.)
 
 See [open-questions.md](open-questions.md) for what is still unknown.

@@ -20,7 +20,7 @@ Point of sale and inventory for a bookstore / comic book shop: catalog, stock, p
 
 ## Positioning
 
-Built first for one known client shop, not as a general product. It may be generalized later. It knows about books and comics: ISBN, series and issue numbers, volumes and formats are part of the data model. It runs offline on the shop's own low-end PC with a local SQLite database, so there is no cloud account and no subscription.
+Built first for one known client shop, not as a general product. It may be generalized later. It knows about books and comics: ISBN, series and issue numbers, volumes and formats are part of the data model. It runs on the shop's own low-end PCs with a local SQLite database, so the counter works without internet. Two PCs can share one database on the internet (decision 0009), and still sell when the connection drops.
 
 ## Operating Context
 

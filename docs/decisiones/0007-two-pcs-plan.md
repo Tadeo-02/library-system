@@ -1,6 +1,6 @@
 # 0007 Two PCs sharing one stock
 
-Status: proposed, not built.
+Status: Replaced by 0009 (2026-12-16).
 
-The plan is in `docs/arquitectura-2-pcs.md`. It depends on questions 1–4 in `docs/preguntas-local.md`. Write the
-decision here once the shop answers, then delete that file.
+The plan was one PC in the shop as server for the other, over the shop's network. The client chose a database on
+the internet instead: see [0009](0009-online-database-offline-sales.md).

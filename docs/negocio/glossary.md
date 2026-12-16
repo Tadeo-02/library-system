@@ -15,3 +15,7 @@
 | stock movement                  | Movimiento            | One change to a product's stock, with a reason.                                        |
 | price change batch              | Cambio de precios     | One bulk price change: many products, one rule.                                        |
 | backup                          | Copia                 | A copy of the database file.                                                           |
+| local mode / online mode        | Local / En línea      | Local: one PC with its own data. Online: the PC works with the server (0009).          |
+| queue (`outbox`)                | Ventas por enviar     | Sales made without a connection, waiting to reach the server.                          |
+| sync                            | Sincronizar           | Send the queue to the server and bring back what changed.                              |
+| automatic adjustment            | Ajuste automático     | Stock the app adds when a sale arrives short. See [stock.md](stock.md) rule 10.        |
