@@ -271,9 +271,9 @@ fn write_fields(conn: &Connection, id: i64, f: &Fields) -> Result<()> {
     }
     let isbn = checked_code(&f.isbn)?;
     let barcode = checked_code(&f.barcode)?;
-    if f.kind == Kind::Other && isbn.is_some() {
+    if f.kind == Kind::Other && (isbn.is_some() || barcode.is_some()) {
         return Err(Error::Invalid(
-            "El merch no lleva ISBN. Usar el código interno".into(),
+            "El merch no lleva ISBN ni código de barras. Usar el código interno".into(),
         ));
     }
     if f.kind == Kind::Other && f.is_preorder {
@@ -491,7 +491,7 @@ pub fn search(conn: &Connection, query: &str, filter: &Filter, limit: u32) -> Re
         conn,
         &format!(
             "SELECT {COLUMNS} FROM {FROM} WHERE {MATCHES}
-              ORDER BY (p.isbn IS :code OR p.barcode IS :code) DESC,
+              ORDER BY (p.isbn IS :code OR p.barcode IS :code OR p.sku IS :code) DESC,
                        COALESCE(p.series, p.title) COLLATE NOCASE,
                        CAST(COALESCE(p.issue_number, p.volume) AS INTEGER),
                        p.title COLLATE NOCASE, p.id
@@ -591,6 +591,9 @@ pub(crate) mod tests {
         assert_eq!(b.sku.as_deref(), Some("2"));
         // A clerk types it to find the product, on the sale screen or in search.
         assert_eq!(find_by_code(&conn, "2").unwrap()[0].id, b.id);
+        create(&conn, &comic("2 + 2", "1", 399, 1)).unwrap();
+        let found = search(&conn, "2", &Filter::default(), 10).unwrap();
+        assert_eq!(found.items[0].id, b.id, "the exact code comes first");
         // Editing keeps it.
         let edited = update(&conn, a.id, &comic("Saga", "1", 499, 0).fields).unwrap();
         assert_eq!(edited.sku.as_deref(), Some("1"));
@@ -616,6 +619,10 @@ pub(crate) mod tests {
                 .contains("ISBN")
         );
         cup.fields.isbn = None;
+        cup.fields.barcode = Some("7791234567890".into());
+        let error = create(&conn, &cup).unwrap_err().to_string();
+        assert!(error.contains("código de barras"), "{error}");
+        cup.fields.barcode = None;
         cup.fields.is_preorder = true;
         assert!(
             create(&conn, &cup)
