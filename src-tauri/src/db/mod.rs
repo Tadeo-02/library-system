@@ -2,6 +2,7 @@
 //! in-memory database.
 
 pub mod contributors;
+pub mod handle;
 pub mod prices;
 pub mod products;
 pub mod sales;
@@ -22,6 +23,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0004_undo.sql"),
     include_str!("../../migrations/0005_merch_categories.sql"),
     include_str!("../../migrations/0006_internal_codes.sql"),
+    include_str!("../../migrations/0007_sale_request_id.sql"),
 ];
 
 /// Open (or create) the database file and bring its schema up to date.

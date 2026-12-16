@@ -1,0 +1,294 @@
+//! One entry point for every command that reads or writes the shop's data: `handle(name, args)`.
+//!
+//! The UI calls it through the `call` Tauri command. The server planned in
+//! `docs/arquitectura-2-pcs.md` will call this same function, so the rules live in one place.
+//! Backups, folder dialogs and spreadsheet exports are not here: they belong to each PC.
+
+use rusqlite::Connection;
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+
+use crate::db::{self, prices, products, sales, stock, tags};
+use crate::error::{Error, Result};
+
+/// Rows a list shows at most. More would be slow to draw on low-end PCs.
+const LIST_LIMIT: u32 = 200;
+/// Rows each section of the history shows.
+const HISTORY_LIMIT: u32 = 50;
+
+/// Run the command `name` with its arguments, a JSON object, and return its result as JSON.
+pub fn handle(conn: &Connection, name: &str, args: Value) -> Result<Value> {
+    let args = if args.is_null() {
+        Value::Object(Default::default())
+    } else {
+        args
+    };
+    match name {
+        "app_info" => to_json(app_info(conn)?),
+        "search_products" => {
+            let a: Search = parse(name, args)?;
+            to_json(products::search(
+                conn,
+                &a.query,
+                &a.filter.unwrap_or_default(),
+                LIST_LIMIT,
+            )?)
+        }
+        "matching_product_ids" => {
+            let a: Search = parse(name, args)?;
+            to_json(products::matching_ids(
+                conn,
+                &a.query,
+                &a.filter.unwrap_or_default(),
+            )?)
+        }
+        "find_products_by_code" => {
+            let a: Code = parse(name, args)?;
+            to_json(products::find_by_code(conn, &a.code)?)
+        }
+        "product_detail" => {
+            let a: Id = parse(name, args)?;
+            to_json(products::detail(conn, a.id)?)
+        }
+        "product_options" => to_json(products::options(conn)?),
+        "create_tag" => {
+            let a: NewTag = parse(name, args)?;
+            to_json(tags::ensure(conn, &a.group, &a.name)?)
+        }
+        "create_product" => {
+            let a: CreateProduct = parse(name, args)?;
+            to_json(products::create(conn, &a.product)?)
+        }
+        "update_product" => {
+            let a: UpdateProduct = parse(name, args)?;
+            to_json(products::update(conn, a.id, &a.product)?)
+        }
+        "adjust_stock" => {
+            let a: AdjustStock = parse(name, args)?;
+            to_json(stock::adjust(
+                conn,
+                a.product_id,
+                a.delta,
+                a.reason,
+                a.note,
+            )?)
+        }
+        "stock_movements" => {
+            let a: ProductId = parse(name, args)?;
+            to_json(stock::movements(conn, a.product_id, 100)?)
+        }
+        "preview_price_change" => {
+            let a: PriceChange = parse(name, args)?;
+            to_json(prices::preview(conn, &a.change)?)
+        }
+        "apply_price_change" => {
+            let a: PriceChange = parse(name, args)?;
+            to_json(prices::apply(conn, &a.change)?)
+        }
+        "create_sale" => {
+            let a: CreateSale = parse(name, args)?;
+            to_json(sales::create(conn, a.sale)?)
+        }
+        "void_sale" => {
+            let a: Id = parse(name, args)?;
+            to_json(sales::void(conn, a.id)?)
+        }
+        "sales_for_day" => {
+            let a: Day = parse(name, args)?;
+            to_json(sales::list_for_day(conn, &a.day)?)
+        }
+        "recent_sales" => to_json(sales::recent(conn, HISTORY_LIMIT)?),
+        "price_history" => to_json(prices::history(conn, HISTORY_LIMIT)?),
+        "preview_price_undo" => {
+            let a: Id = parse(name, args)?;
+            to_json(prices::preview_undo(conn, a.id)?)
+        }
+        "undo_price_change" => {
+            let a: UndoPrice = parse(name, args)?;
+            to_json(prices::undo(conn, a.id, a.overwrite)?)
+        }
+        "stock_history" => to_json(stock::history(conn, HISTORY_LIMIT)?),
+        "undo_stock_movement" => {
+            let a: Id = parse(name, args)?;
+            to_json(stock::undo(conn, a.id)?)
+        }
+        _ => Err(Error::Invalid(format!("Comando desconocido: {name}"))),
+    }
+}
+
+#[derive(serde::Serialize)]
+struct AppInfo {
+    version: &'static str,
+    schema_version: i64,
+    product_count: i64,
+}
+
+fn app_info(conn: &Connection) -> Result<AppInfo> {
+    Ok(AppInfo {
+        version: env!("CARGO_PKG_VERSION"),
+        schema_version: db::schema_version(conn)?,
+        product_count: conn.query_row("SELECT COUNT(*) FROM products", [], |r| r.get(0))?,
+    })
+}
+
+fn parse<T: DeserializeOwned>(name: &str, args: Value) -> Result<T> {
+    serde_json::from_value(args)
+        .map_err(|e| Error::Invalid(format!("Datos inválidos para {name}: {e}")))
+}
+
+fn to_json<T: serde::Serialize>(value: T) -> Result<Value> {
+    serde_json::to_value(value).map_err(|e| Error::Invalid(e.to_string()))
+}
+
+#[derive(Deserialize)]
+struct Search {
+    query: String,
+    filter: Option<products::Filter>,
+}
+
+#[derive(Deserialize)]
+struct Code {
+    code: String,
+}
+
+#[derive(Deserialize)]
+struct Id {
+    id: i64,
+}
+
+#[derive(Deserialize)]
+struct ProductId {
+    product_id: i64,
+}
+
+#[derive(Deserialize)]
+struct NewTag {
+    group: String,
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct CreateProduct {
+    product: products::NewProduct,
+}
+
+#[derive(Deserialize)]
+struct UpdateProduct {
+    id: i64,
+    product: products::Fields,
+}
+
+#[derive(Deserialize)]
+struct AdjustStock {
+    product_id: i64,
+    delta: i64,
+    reason: stock::Reason,
+    note: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct PriceChange {
+    change: prices::BulkChange,
+}
+
+#[derive(Deserialize)]
+struct CreateSale {
+    sale: sales::NewSale,
+}
+
+#[derive(Deserialize)]
+struct Day {
+    day: String,
+}
+
+#[derive(Deserialize)]
+struct UndoPrice {
+    id: i64,
+    overwrite: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn new_product(conn: &Connection, title: &str, price: i64, stock: i64) -> i64 {
+        let p = handle(
+            conn,
+            "create_product",
+            json!({ "product": {
+                "kind": "comic", "isbn": null, "barcode": null, "title": title,
+                "contributors": [], "publisher": null, "series": null, "issue_number": null,
+                "volume": null, "series_total": null, "edition": null, "variant": null,
+                "format": null, "pages": null, "release_date": null, "is_preorder": false,
+                "price_cents": price, "tag_ids": [], "initial_stock": stock
+            }}),
+        )
+        .unwrap();
+        p["id"].as_i64().unwrap()
+    }
+
+    #[test]
+    fn runs_commands_by_name() {
+        let conn = db::open_in_memory().unwrap();
+        let id = new_product(&conn, "Saga 1", 1500, 3);
+        let page = handle(&conn, "search_products", json!({ "query": "saga" })).unwrap();
+        assert_eq!(page["total"], 1);
+        let p = handle(
+            &conn,
+            "adjust_stock",
+            json!({ "product_id": id, "delta": 2, "reason": "purchase", "note": null }),
+        )
+        .unwrap();
+        assert_eq!(p["stock_qty"], 5);
+        let info = handle(&conn, "app_info", Value::Null).unwrap();
+        assert_eq!(info["product_count"], 1);
+    }
+
+    #[test]
+    fn returns_the_rules_errors_as_they_are() {
+        let conn = db::open_in_memory().unwrap();
+        let id = new_product(&conn, "Saga 1", 1500, 1);
+        let err = handle(
+            &conn,
+            "create_sale",
+            json!({ "sale": { "items": [{ "product_id": id, "qty": 2 }], "payment_method": "cash" } }),
+        )
+        .unwrap_err();
+        assert_eq!(err.to_string(), "\"Saga 1\": solo hay 1 en stock");
+    }
+
+    #[test]
+    fn refuses_unknown_commands_and_bad_arguments() {
+        let conn = db::open_in_memory().unwrap();
+        let err = handle(&conn, "drop_everything", json!({})).unwrap_err();
+        assert_eq!(err.to_string(), "Comando desconocido: drop_everything");
+        let err = handle(&conn, "product_detail", json!({ "id": "x" })).unwrap_err();
+        assert!(
+            err.to_string()
+                .starts_with("Datos inválidos para product_detail")
+        );
+    }
+
+    /// Every command `src/lib/api.ts` calls has a handler here.
+    #[test]
+    fn handles_every_command_the_ui_calls() {
+        let api = include_str!("../../../src/lib/api.ts");
+        // `call<Type>('name'`: the type never has a parenthesis, the function's own signature does.
+        let names: Vec<&str> = api
+            .split("call<")
+            .skip(1)
+            .filter_map(|rest| rest.split_once(">('"))
+            .filter(|(ty, _)| !ty.contains('('))
+            .filter_map(|(_, after)| after.split('\'').next())
+            .collect();
+        assert!(names.len() >= 20, "found only {names:?}");
+        let conn = db::open_in_memory().unwrap();
+        for name in names {
+            if let Err(e) = handle(&conn, name, json!({})) {
+                assert!(!e.to_string().starts_with("Comando desconocido"), "{name}");
+            }
+        }
+    }
+}

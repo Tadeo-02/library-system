@@ -214,43 +214,57 @@ export interface BackupMade {
 	extra_error: string | null;
 }
 
+/**
+ * Every command that reads or writes the shop's data goes through one entry point in Rust,
+ * `handle` (src-tauri/src/db/handle.rs). Arguments are snake_case, as Rust names them.
+ */
+function call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+	return invoke<T>('call', { name, args });
+}
+
+export interface NewSale {
+	items: { product_id: number; qty: number }[];
+	payment_method: Payment;
+	discount_cents: number;
+	note?: string;
+	/** From `newRequestId()`. The same id again returns the sale already saved. */
+	request_id: string;
+}
+
 export const api = {
-	appInfo: () => invoke<AppInfo>('app_info'),
+	appInfo: () => call<AppInfo>('app_info'),
 	searchProducts: (query: string, filter?: Filter) =>
-		invoke<ProductPage>('search_products', { query, filter }),
+		call<ProductPage>('search_products', { query, filter }),
 	matchingProductIds: (query: string, filter?: Filter) =>
-		invoke<number[]>('matching_product_ids', { query, filter }),
+		call<number[]>('matching_product_ids', { query, filter }),
 	/** Usually one product; variant covers and reprints can share a code. */
-	findByCode: (code: string) => invoke<Product[]>('find_products_by_code', { code }),
-	productDetail: (id: number) => invoke<ProductDetail>('product_detail', { id }),
-	productOptions: () => invoke<ProductOptions>('product_options'),
-	createTag: (group: string, name: string) => invoke<number>('create_tag', { group, name }),
-	createProduct: (product: NewProduct) => invoke<Product>('create_product', { product }),
+	findByCode: (code: string) => call<Product[]>('find_products_by_code', { code }),
+	productDetail: (id: number) => call<ProductDetail>('product_detail', { id }),
+	productOptions: () => call<ProductOptions>('product_options'),
+	createTag: (group: string, name: string) => call<number>('create_tag', { group, name }),
+	createProduct: (product: NewProduct) => call<Product>('create_product', { product }),
 	updateProduct: (id: number, product: ProductFields) =>
-		invoke<Product>('update_product', { id, product }),
+		call<Product>('update_product', { id, product }),
 	adjustStock: (productId: number, delta: number, reason: StockReason, note?: string) =>
-		invoke<Product>('adjust_stock', { productId, delta, reason, note }),
-	stockMovements: (productId: number) => invoke<Movement[]>('stock_movements', { productId }),
+		call<Product>('adjust_stock', { product_id: productId, delta, reason, note }),
+	stockMovements: (productId: number) =>
+		call<Movement[]>('stock_movements', { product_id: productId }),
 	previewPriceChange: (change: BulkChange) =>
-		invoke<PreviewLine[]>('preview_price_change', { change }),
+		call<PreviewLine[]>('preview_price_change', { change }),
 	applyPriceChange: (change: BulkChange) =>
-		invoke<{ batch_id: number; changed: number }>('apply_price_change', { change }),
-	createSale: (sale: {
-		items: { product_id: number; qty: number }[];
-		payment_method: Payment;
-		discount_cents: number;
-		note?: string;
-	}) => invoke<Sale>('create_sale', { sale }),
-	voidSale: (id: number) => invoke<Sale>('void_sale', { id }),
-	salesForDay: (day: string) => invoke<Sale[]>('sales_for_day', { day }),
-	recentSales: () => invoke<Sale[]>('recent_sales'),
-	priceHistory: () => invoke<PriceBatch[]>('price_history'),
-	previewPriceUndo: (id: number) => invoke<PriceUndoLine[]>('preview_price_undo', { id }),
+		call<{ batch_id: number; changed: number }>('apply_price_change', { change }),
+	createSale: (sale: NewSale) => call<Sale>('create_sale', { sale }),
+	voidSale: (id: number) => call<Sale>('void_sale', { id }),
+	salesForDay: (day: string) => call<Sale[]>('sales_for_day', { day }),
+	recentSales: () => call<Sale[]>('recent_sales'),
+	priceHistory: () => call<PriceBatch[]>('price_history'),
+	previewPriceUndo: (id: number) => call<PriceUndoLine[]>('preview_price_undo', { id }),
 	/** Prices that changed again later stay, unless `overwrite`. */
 	undoPriceChange: (id: number, overwrite: boolean) =>
-		invoke<{ batch_id: number; changed: number }>('undo_price_change', { id, overwrite }),
-	stockHistory: () => invoke<ManualMovement[]>('stock_history'),
-	undoStockMovement: (id: number) => invoke<Product>('undo_stock_movement', { id }),
+		call<{ batch_id: number; changed: number }>('undo_price_change', { id, overwrite }),
+	stockHistory: () => call<ManualMovement[]>('stock_history'),
+	undoStockMovement: (id: number) => call<Product>('undo_stock_movement', { id }),
+	// Backups, folders and exports belong to each PC: their own commands, not `call`.
 	backupStatus: () => invoke<BackupStatus>('backup_status'),
 	createBackup: () => invoke<BackupMade>('create_backup'),
 	/** Backs up the current data first, and returns that backup. */
@@ -263,6 +277,17 @@ export const api = {
 	/** The folder with the new spreadsheets. Null when the folder dialog is closed. */
 	exportSheets: () => invoke<string | null>('export_sheets')
 };
+
+/** A new random id (UUID v4) for a sale, so a sale sent twice is saved once. */
+export function newRequestId(): string {
+	if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+	// randomUUID needs a secure context; getRandomValues works everywhere.
+	const b = crypto.getRandomValues(new Uint8Array(16));
+	b[6] = (b[6] & 0x0f) | 0x40;
+	b[8] = (b[8] & 0x3f) | 0x80;
+	const h = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+	return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
 
 /** True when a save was refused only because another product has the same code. */
 export function isSharedCodeError(error: unknown): boolean {

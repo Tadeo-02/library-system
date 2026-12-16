@@ -15,7 +15,9 @@
 
 ## Code
 
-- The UI reaches the database only through Tauri commands (`src-tauri/src/commands.rs`), typed in `src/lib/api.ts`.
+- The UI reaches the database only through `handle(name, args)` (`src-tauri/src/db/handle.rs`), which the `call`
+  command runs. `src/lib/api.ts` types each call. A new data command gets a branch in `handle` and a method in
+  `api`. Backups, folder dialogs and exports belong to each PC: they stay their own Tauri commands.
 - Each function in `src-tauri/src/db/` takes a `&Connection`, so tests use an in-memory database.
 - Business rules are checked in Rust, inside a transaction. The UI may check too, but the backend is the guard.
 - A write that touches several rows is all or nothing: one transaction.

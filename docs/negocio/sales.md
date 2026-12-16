@@ -14,7 +14,8 @@
    (Owner, 2026-12-16.)
 5. `total = subtotal − discount`. The sale discount is an amount in cents, from 0 up to the subtotal.
 6. Each sale is a whole: the sale, its lines and its stock movements (`reason = 'sale'`) are saved in one
-   transaction.
+   transaction. The screen gives each sale a unique id (`request_id`). A sale sent again with the same id is
+   not saved twice: the app returns the sale already saved, as it is now, voided or not (plan of decision 0009).
 7. A sale can be voided on any day, not only today. Voiding sets `status = 'voided'` and gives back exactly the
    stock the sale took (`reason = 'return'`, same `sale_id`). A sale is voided once only. The sale is never
    deleted. After a partial return, see rule 12.
