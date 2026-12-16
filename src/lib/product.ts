@@ -35,11 +35,20 @@ export function noFilters(): FilterChoice {
 	return { query: '', kind: '', publisher: '', series: '', tags: {} };
 }
 
+/** Tag groups for merch (kind `other`). Its form and filters show only these. */
+export const MERCH_GROUPS = ['category', 'brand', 'character'];
+
+/** What the filters ask for. A filter that the screen hides for the kind picked doesn't count. */
 export function toFilter(c: FilterChoice): Filter {
+	const merch = c.kind === 'other';
+	const shown = (group: string) =>
+		merch ? MERCH_GROUPS.includes(group) : group !== 'category' || c.kind === '';
 	return {
 		kind: c.kind || null,
-		publisher_id: c.publisher || null,
-		series: c.series || null,
-		tag_ids: Object.values(c.tags).filter((id) => id !== '')
+		publisher_id: (!merch && c.publisher) || null,
+		series: (!merch && c.series) || null,
+		tag_ids: Object.entries(c.tags)
+			.filter(([group, id]) => id !== '' && shown(group))
+			.map(([, id]) => id as number)
 	};
 }

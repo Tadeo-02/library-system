@@ -151,6 +151,17 @@ fn clean_code(code: &str) -> String {
     }
 }
 
+/// Whether one of the tags is a merch category.
+fn has_category(conn: &Connection, tag_ids: &[i64]) -> Result<bool> {
+    let ids = serde_json::to_string(tag_ids).map_err(std::io::Error::from)?;
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM tags t JOIN tag_groups g ON g.id = t.group_id
+                         WHERE g.key = 'category' AND t.id IN (SELECT value FROM json_each(?1)))",
+        [ids],
+        |r| r.get(0),
+    )?)
+}
+
 /// A spreadsheet that treats a 13-digit code as a number saves 9789877245585 as
 /// 9789880000000. Some of those even have a valid check digit.
 pub fn is_rounded_code(code: &str) -> bool {
@@ -230,6 +241,11 @@ fn write_fields(conn: &Connection, id: i64, f: &Fields) -> Result<()> {
         if !valid {
             return Err(Error::Invalid("La fecha de salida no es válida".into()));
         }
+    }
+    if f.kind == Kind::Other && !has_category(conn, &f.tag_ids)? {
+        return Err(Error::Invalid(
+            "Elegir una categoría para el merch: taza, remera, juguete…".into(),
+        ));
     }
     let isbn = checked_code(&f.isbn)?;
     let barcode = checked_code(&f.barcode)?;
@@ -533,6 +549,30 @@ pub(crate) mod tests {
 
     fn titles(page: &Page) -> Vec<&str> {
         page.items.iter().map(|p| p.title.as_str()).collect()
+    }
+
+    #[test]
+    fn merch_needs_a_category() {
+        let conn = open_in_memory().unwrap();
+        let mut cup = comic("Taza Batman", "", 900_000, 2);
+        cup.fields.kind = Kind::Other;
+        let error = create(&conn, &cup).unwrap_err().to_string();
+        assert!(error.contains("categoría"), "{error}");
+
+        let brand = tags::ensure(&conn, "brand", "DC").unwrap();
+        cup.fields.tag_ids = vec![brand];
+        assert!(create(&conn, &cup).is_err()); // a brand isn't a category
+        let category = tags::ensure(&conn, "category", "Taza").unwrap();
+        cup.fields.tag_ids = vec![brand, category];
+        let p = create(&conn, &cup).unwrap();
+        assert_eq!(p.kind, Kind::Other);
+
+        // Taking the category away later isn't allowed either.
+        let fields = Fields {
+            tag_ids: vec![brand],
+            ..cup.fields.clone()
+        };
+        assert!(update(&conn, p.id, &fields).is_err());
     }
 
     #[test]

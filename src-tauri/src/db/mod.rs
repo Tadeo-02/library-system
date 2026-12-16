@@ -20,6 +20,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0002_comic_catalog.sql"),
     include_str!("../../migrations/0003_spanish_names.sql"),
     include_str!("../../migrations/0004_undo.sql"),
+    include_str!("../../migrations/0005_merch_categories.sql"),
 ];
 
 /// Open (or create) the database file and bring its schema up to date.
@@ -160,7 +161,7 @@ mod tests {
             .map(|g| g.name)
             .collect();
         assert_eq!(
-            names,
+            names[..7],
             [
                 "Tipo",
                 "Origen",

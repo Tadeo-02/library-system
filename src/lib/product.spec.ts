@@ -44,4 +44,16 @@ describe('toFilter', () => {
 		const c = { ...noFilters(), series: 'Akira', tags: { type: 4, brand: '' as const, age: 9 } };
 		expect(toFilter(c)).toMatchObject({ series: 'Akira', tag_ids: [4, 9] });
 	});
+
+	it('leaves out the filters hidden for the kind picked', () => {
+		const tags = { category: 1, brand: 2, line: 3 };
+		const c = { ...noFilters(), publisher: 5, series: 'Akira', tags };
+		expect(toFilter({ ...c, kind: 'other' })).toMatchObject({
+			publisher_id: null,
+			series: null,
+			tag_ids: [1, 2]
+		});
+		expect(toFilter({ ...c, kind: 'comic' })).toMatchObject({ publisher_id: 5, tag_ids: [2, 3] });
+		expect(toFilter(c).tag_ids).toEqual([1, 2, 3]);
+	});
 });

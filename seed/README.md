@@ -38,3 +38,9 @@ Close the app first. This adds the products to the app's own database, with tags
 npm run seed:ovnipress
 npm run seed:ovnipress -- --db /tmp/test.db   # another database
 ```
+
+## Example merch
+
+`npm run seed:merch` adds about 20 made-up merch items (cups, T-shirts in sizes, figures, posters) with a
+category, brand and character, to try the Merch section. It takes `--db` too, and running it again skips what
+is already there. Close the app first.

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import type { ProductOptions } from './api.ts';
-	import { noFilters, type FilterChoice } from './product.ts';
+	import { MERCH_GROUPS, noFilters, type FilterChoice } from './product.ts';
 
 	interface Props {
 		choice: FilterChoice;
@@ -11,7 +11,14 @@
 	}
 	let { choice = $bindable(), options, children }: Props = $props();
 
-	const groups = $derived(options?.tag_groups.filter((g) => g.tags.some((t) => t.products)) ?? []);
+	const merch = $derived(choice.kind === 'other');
+	// Only the filters that make sense for the kind picked: no series for a cup, no category for a book.
+	const groups = $derived(
+		(merch
+			? MERCH_GROUPS.flatMap((key) => options?.tag_groups.find((g) => g.key === key) ?? [])
+			: (options?.tag_groups.filter((g) => g.key !== 'category' || choice.kind === '') ?? [])
+		).filter((g) => g.tags.some((t) => t.products))
+	);
 	const filtered = $derived(
 		choice.kind !== '' ||
 			choice.publisher !== '' ||
@@ -34,15 +41,15 @@
 		<option value="">Clase: todo</option>
 		<option value="book">Libros</option>
 		<option value="comic">Cómics</option>
-		<option value="other">Otros</option>
+		<option value="other">Merch</option>
 	</select>
-	{#if options?.publishers.length}
+	{#if options?.publishers.length && !merch}
 		<select bind:value={choice.publisher} aria-label="Editorial">
 			<option value="">Editorial: todas</option>
 			{#each options.publishers as p (p.id)}<option value={p.id}>{p.name}</option>{/each}
 		</select>
 	{/if}
-	{#if options?.series.length}
+	{#if options?.series.length && !merch}
 		<select bind:value={choice.series} aria-label="Serie">
 			<option value="">Serie: todas</option>
 			{#each options.series as s (s)}<option value={s}>{s}</option>{/each}

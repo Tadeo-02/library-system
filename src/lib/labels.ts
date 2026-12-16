@@ -3,7 +3,7 @@ import { formatCents } from './money.ts';
 
 // The database keeps short English codes. These are their names on screen.
 
-export const kindLabels: Record<Kind, string> = { book: 'Libro', comic: 'Cómic', other: 'Otro' };
+export const kindLabels: Record<Kind, string> = { book: 'Libro', comic: 'Cómic', other: 'Merch' };
 
 export const paymentLabels: Record<Payment, string> = {
 	cash: 'Efectivo',
