@@ -476,8 +476,8 @@ fn select_matches<T>(
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Search active products by title, author, series, ISBN or barcode, plus filters.
-/// An exact ISBN/barcode match (a scanner read) comes first, then by series and number,
+/// Search active products by title, author, series, ISBN, barcode or internal code, plus filters.
+/// An exact code match (a scanner read or a typed internal code) comes first, then by series and number,
 /// so volume 2 comes before volume 10.
 pub fn search(conn: &Connection, query: &str, filter: &Filter, limit: u32) -> Result<Page> {
     let total = select_matches(

@@ -16,7 +16,7 @@
    so it never repeats. Nobody types it in or picks it: it is the next number after the highest one. Books and
    comics have one too, besides their ISBN. Clerks type it by hand to find a product on the sale screen or in
    search; it isn't printed as a barcode. (Owner, 2026-12-16.) Products from before got their id as their code.
-10. Merch has no ISBN and no barcode: its only code is the internal code. Saving merch with an ISBN is refused;
+10. Merch has no ISBN and no barcode: its only code is the internal code. Saving merch with an ISBN or a barcode is refused;
     the form doesn't show either field. (Owner, 2026-12-16.)
 11. Merch is never a preorder. Saving it as one is refused. (Owner, 2026-12-16.)
 12. A book or comic can't be turned into merch. (Owner, 2026-12-16.)
