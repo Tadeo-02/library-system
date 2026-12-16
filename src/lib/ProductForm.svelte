@@ -29,7 +29,6 @@
 	const start = initial;
 	let kind = $state<Kind>(start?.kind ?? 'comic');
 	let title = $state(start?.title ?? '');
-	let sku = $state(start?.sku ?? '');
 	let isbn = $state(start?.isbn ?? '');
 	let barcode = $state(start?.barcode ?? '');
 	let publisher = $state(start?.publisher ?? '');
@@ -78,7 +77,6 @@
 		onsubmit(
 			{
 				kind,
-				sku,
 				title,
 				isbn: merch ? null : isbn,
 				barcode: merch ? null : barcode,
@@ -120,7 +118,10 @@
 			<input class="num" type="number" min="0" bind:value={stock} />
 		</label>
 	{/if}
-	<label><span class="label">Código interno</span> <input bind:value={sku} /></label>
+	<div class="field">
+		<span class="label">Código interno</span>
+		<span class="code">{start?.sku ?? 'Se asigna al guardar'}</span>
+	</div>
 	{#if !merch}
 		<label><span class="label">ISBN</span> <input bind:value={isbn} /></label>
 		<label><span class="label">Código barras</span> <input bind:value={barcode} /></label>
