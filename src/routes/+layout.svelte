@@ -4,18 +4,48 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { api, type ConnectionStatus } from '#lib/api.ts';
+	import { api, type ConnectionStatus, type LockStatus } from '#lib/api.ts';
 	import { count } from '#lib/labels.ts';
+	import LockScreen from '#lib/LockScreen.svelte';
+	import { session } from '#lib/session.svelte.ts';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
 
+	// The app lock (docs/negocio/access.md). The app opens locked. The screens only appear after the first
+	// time the password is typed; "Cerrar sesión" hides them but keeps them as they are, cart included.
+	let lock = $state<LockStatus | null>(null);
+	let opened = $state(false);
+	const locked = $derived(lock?.locked !== false);
+	$effect(() => {
+		session.locked = locked;
+	});
+	api
+		.lockStatus()
+		.then((s) => {
+			lock = s;
+			// A reload of the window while the session is open: show the screens again.
+			if (!s.locked) unlocked();
+		})
+		.catch(() => (lock = { has_password: true, locked: true, wait_seconds: 0 }));
+
+	function unlocked() {
+		lock = { has_password: true, locked: false, wait_seconds: 0 };
+		opened = true;
+		refresh();
+	}
+
+	async function closeSession() {
+		await api.closeSession();
+		lock = await api.lockStatus();
+	}
+
 	// Online mode: a small notice on top. Selling never waits for it.
 	let status = $state<ConnectionStatus | null>(null);
 	async function refresh() {
+		if (locked) return;
 		status = await api.connectionStatus().catch(() => null);
 	}
-	refresh();
 	$effect(() => {
 		const timer = setInterval(refresh, 3000);
 		return () => clearInterval(timer);
@@ -53,6 +83,7 @@
 	] as const;
 
 	function onkeydown(e: KeyboardEvent) {
+		if (locked) return;
 		const tab = tabs.find((t) => t.key === e.key);
 		if (tab) {
 			e.preventDefault();
@@ -68,28 +99,35 @@
 	<title>Library System</title>
 </svelte:head>
 
-<div class="app">
-	<nav>
-		<strong>Library System</strong>
-		{#each tabs as t (t.path)}
-			<a href={resolve(t.path)} aria-current={page.url.pathname === t.path ? 'page' : undefined}>
-				{t.label} <kbd>{t.key}</kbd>
-			</a>
-		{/each}
-		<span class="today">{today}</span>
-	</nav>
+{#if lock && locked}
+	<LockScreen status={lock} ondone={unlocked} />
+{/if}
 
-	<!-- Always there, so the grid keeps its three rows. -->
-	<div role="status">
-		{#if notice}
-			<a class="notice" class:bad={notice.bad} href={resolve('/connection')}>{notice.text}</a>
-		{/if}
+{#if opened}
+	<div class="app" hidden={locked} inert={locked}>
+		<nav>
+			<strong>Library System</strong>
+			{#each tabs as t (t.path)}
+				<a href={resolve(t.path)} aria-current={page.url.pathname === t.path ? 'page' : undefined}>
+					{t.label} <kbd>{t.key}</kbd>
+				</a>
+			{/each}
+			<span class="today">{today}</span>
+			<button class="close" onclick={closeSession}>Cerrar sesión</button>
+		</nav>
+
+		<!-- Always there, so the grid keeps its three rows. -->
+		<div role="status">
+			{#if notice}
+				<a class="notice" class:bad={notice.bad} href={resolve('/connection')}>{notice.text}</a>
+			{/if}
+		</div>
+
+		<main>
+			{@render children()}
+		</main>
 	</div>
-
-	<main>
-		{@render children()}
-	</main>
-</div>
+{/if}
 
 <style>
 	.app {
@@ -142,6 +180,19 @@
 		text-transform: none;
 		letter-spacing: 0;
 		color: #c4c4c4;
+	}
+	.close {
+		min-height: 0;
+		border: 0;
+		border-left: 1px solid #3d3d3d;
+		font-size: 14px;
+		padding: 0 18px;
+	}
+	.close:hover {
+		background: #2b2b2b;
+	}
+	.app[hidden] {
+		display: none;
 	}
 	.notice {
 		display: block;

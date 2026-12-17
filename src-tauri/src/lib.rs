@@ -4,6 +4,7 @@ mod commands;
 pub use library_db as db;
 use library_db::error;
 mod export;
+mod lock;
 mod online;
 
 use std::sync::Mutex;
@@ -31,6 +32,7 @@ pub fn run() {
             let conn = db::open(&file)?;
             app.manage(commands::Db(Mutex::new(conn)));
             app.manage(backups);
+            app.manage(lock::Lock::new(dir.clone()));
             app.manage(online::Online::new(dir));
             // Online mode: send the queue and download changes. Does nothing in Local mode.
             let handle = app.handle().clone();
@@ -61,6 +63,12 @@ pub fn run() {
             commands::pick_backup_folder,
             commands::clear_backup_folder,
             commands::export_sheets,
+            commands::lock_status,
+            commands::create_password,
+            commands::unlock,
+            commands::close_session,
+            commands::change_password,
+            commands::recover_password,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Library System");

@@ -49,6 +49,7 @@ tauri-plugin-dialog = "2"
 ureq = { version = "3", default-features = false, features = ["json", "rustls-no-provider", "rustls-webpki-roots"] }
 uuid = { version = "1", features = ["v4"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+argon2 = { version = "0.5", features = ["std"] }
 
 [dev-dependencies]
 # Tests of online mode run against a real server on 127.0.0.1.
