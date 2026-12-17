@@ -6,15 +6,15 @@
 2. Stock never goes below zero, by any path: sale, manual change or undo.
 3. Reasons and their sign:
 
-   | Reason            | On screen         | Sign   | Who writes it                                       |
-   | ----------------- | ----------------- | ------ | --------------------------------------------------- |
-   | `initial`         | Inicial           | +      | creating a product                                  |
-   | `purchase`        | Compra            | +      | by hand                                             |
-   | `return`          | Devolución        | +      | by hand, or voiding a sale                          |
-   | `adjustment`      | Ajuste            | + or − | by hand                                             |
-   | `loss`            | Pérdida           | −      | by hand                                             |
-   | `sale`            | Venta             | −      | a sale                                              |
-   | `auto_adjustment` | Ajuste automático | +      | the server (rule 10); sales rule 21 (not built yet) |
+   | Reason            | On screen         | Sign   | Who writes it                                     |
+   | ----------------- | ----------------- | ------ | ------------------------------------------------- |
+   | `initial`         | Inicial           | +      | creating a product                                |
+   | `purchase`        | Compra            | +      | by hand                                           |
+   | `return`          | Devolución        | +      | by hand, or voiding a sale                        |
+   | `adjustment`      | Ajuste            | + or − | by hand                                           |
+   | `loss`            | Pérdida           | −      | by hand                                           |
+   | `sale`            | Venta             | −      | a sale                                            |
+   | `auto_adjustment` | Ajuste automático | +      | the server (rule 10); a fair sale (sales rule 21) |
 
 4. A movement is never 0.
 5. Undoing a manual movement adds the opposite one, with `undoes` set. Each one can be undone once. Sale
