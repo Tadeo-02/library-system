@@ -21,7 +21,7 @@ const SHEETS: [(&str, &str, &str); 4] = [
     ),
     (
         "ventas.csv",
-        "Venta;Fecha;Estado;Pago;Producto;Título;Cantidad;Precio unitario;Descuento del producto;Total del producto;Descuento de la venta;Total de la venta",
+        "Venta;Fecha;Estado;Pago;Producto;Título;Cantidad;Precio unitario;Descuento del producto;Total del producto;Descuento de la venta;Total de la venta;Segundo medio de pago;Pagado con el segundo medio",
         "SELECT s.id, datetime(coalesce(s.sold_at, s.created_at), 'localtime'),
                 CASE s.status WHEN 'voided' THEN 'Anulada' ELSE 'Completada' END,
                 CASE s.payment_method WHEN 'cash' THEN 'Efectivo' WHEN 'card' THEN 'Tarjeta'
@@ -31,7 +31,11 @@ const SHEETS: [(&str, &str, &str); 4] = [
                 printf('%d,%02d', i.discount_cents / 100, i.discount_cents % 100),
                 printf('%d,%02d', i.line_total_cents / 100, i.line_total_cents % 100),
                 printf('%d,%02d', s.discount_cents / 100, s.discount_cents % 100),
-                printf('%d,%02d', s.total_cents / 100, s.total_cents % 100)
+                printf('%d,%02d', s.total_cents / 100, s.total_cents % 100),
+                CASE s.second_payment_method WHEN 'cash' THEN 'Efectivo' WHEN 'card' THEN 'Tarjeta'
+                                             WHEN 'transfer' THEN 'Transferencia' WHEN 'other' THEN 'Otro' END,
+                CASE WHEN s.second_payment_cents IS NOT NULL
+                     THEN printf('%d,%02d', s.second_payment_cents / 100, s.second_payment_cents % 100) END
            FROM sales s JOIN sale_items i ON i.sale_id = s.id ORDER BY s.id, i.id",
     ),
     (

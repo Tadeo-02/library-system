@@ -22,6 +22,41 @@ impl Payment {
             Payment::Other => "other",
         }
     }
+
+    fn parse(s: &str) -> Result<Self> {
+        match s {
+            "cash" => Ok(Payment::Cash),
+            "card" => Ok(Payment::Card),
+            "transfer" => Ok(Payment::Transfer),
+            "other" => Ok(Payment::Other),
+            _ => Err(Error::Invalid(format!("Medio de pago desconocido: {s}"))),
+        }
+    }
+}
+
+/// The second method of a sale paid with two (rule 10). The first one paid the rest of the total.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecondPayment {
+    pub method: Payment,
+    pub cents: i64,
+}
+
+/// Two methods, not the same one twice, and each pays a part of the total (rule 10).
+fn check_second(first: Payment, second: Option<SecondPayment>, total: i64) -> Result<()> {
+    let Some(second) = second else {
+        return Ok(());
+    };
+    if second.method == first {
+        return Err(Error::Invalid(
+            "Los dos medios de pago tienen que ser distintos".into(),
+        ));
+    }
+    if second.cents <= 0 || second.cents >= total {
+        return Err(Error::Invalid(
+            "Cada medio de pago tiene que cubrir una parte del total. Revisar los montos.".into(),
+        ));
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -37,6 +72,8 @@ pub struct NewSaleItem {
 pub struct NewSale {
     pub items: Vec<NewSaleItem>,
     pub payment_method: Payment,
+    #[serde(default)]
+    pub second_payment: Option<SecondPayment>,
     #[serde(default)]
     pub discount_cents: i64,
     pub note: Option<String>,
@@ -62,7 +99,9 @@ pub struct SaleItem {
 pub struct Sale {
     pub id: i64,
     pub status: String,
+    /// With a second payment, this one paid the rest of the total.
     pub payment_method: String,
+    pub second_payment: Option<SecondPayment>,
     pub subtotal_cents: i64,
     pub discount_cents: i64,
     pub total_cents: i64,
@@ -205,16 +244,24 @@ pub fn create(conn: &Connection, s: NewSale) -> Result<Sale> {
         })
         .collect();
     let subtotal = check_money(&money, s.discount_cents)?;
+    check_second(
+        s.payment_method,
+        s.second_payment,
+        subtotal - s.discount_cents,
+    )?;
     tx.execute(
-        "INSERT INTO sales (payment_method, subtotal_cents, discount_cents, total_cents, note, request_id, sold_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now'))",
+        "INSERT INTO sales (payment_method, subtotal_cents, discount_cents, total_cents, note, request_id, sold_at,
+                            second_payment_method, second_payment_cents)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now'), ?7, ?8)",
         params![
             s.payment_method.as_str(),
             subtotal,
             s.discount_cents,
             subtotal - s.discount_cents,
             s.note.as_deref().filter(|n| !n.trim().is_empty()),
-            request_id
+            request_id,
+            s.second_payment.map(|p| p.method.as_str()),
+            s.second_payment.map(|p| p.cents)
         ],
     )?;
     let sale_id = tx.last_insert_rowid();
@@ -259,6 +306,8 @@ pub struct SentSale {
     pub items: Vec<SentSaleItem>,
     pub payment_method: Payment,
     #[serde(default)]
+    pub second_payment: Option<SecondPayment>,
+    #[serde(default)]
     pub discount_cents: i64,
     pub note: Option<String>,
 }
@@ -300,6 +349,11 @@ pub fn check_sent(s: &SentSale) -> Result<i64> {
         })
         .collect();
     let subtotal = check_money(&money, s.discount_cents)?;
+    check_second(
+        s.payment_method,
+        s.second_payment,
+        subtotal - s.discount_cents,
+    )?;
     if !is_datetime(&s.sold_at) || !is_datetime(&s.sent_at) {
         return Err(Error::Invalid("La hora de la venta no es válida".into()));
     }
@@ -387,8 +441,9 @@ pub fn record_sent(conn: &Connection, s: SentSale) -> Result<Sale> {
     )?;
     let sold_at = sold_at.min(now);
     tx.execute(
-        "INSERT INTO sales (payment_method, subtotal_cents, discount_cents, total_cents, note, request_id, sold_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO sales (payment_method, subtotal_cents, discount_cents, total_cents, note, request_id, sold_at,
+                            second_payment_method, second_payment_cents)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![
             s.payment_method.as_str(),
             subtotal,
@@ -396,7 +451,9 @@ pub fn record_sent(conn: &Connection, s: SentSale) -> Result<Sale> {
             subtotal - s.discount_cents,
             s.note.as_deref().filter(|n| !n.trim().is_empty()),
             request_id,
-            sold_at
+            sold_at,
+            s.second_payment.map(|p| p.method.as_str()),
+            s.second_payment.map(|p| p.cents)
         ],
     )?;
     let sale_id = tx.last_insert_rowid();
@@ -465,6 +522,8 @@ pub struct LateSale {
     pub day_start: String,
     pub items: Vec<NewSaleItem>,
     pub payment_method: Payment,
+    #[serde(default)]
+    pub second_payment: Option<SecondPayment>,
     #[serde(default)]
     pub discount_cents: i64,
     pub note: Option<String>,
@@ -578,9 +637,15 @@ pub fn create_late(conn: &Connection, s: LateSale) -> Result<Sale> {
         })
         .collect();
     let subtotal = check_money(&money, s.discount_cents)?;
+    check_second(
+        s.payment_method,
+        s.second_payment,
+        subtotal - s.discount_cents,
+    )?;
     tx.execute(
-        "INSERT INTO sales (payment_method, subtotal_cents, discount_cents, total_cents, note, request_id, sold_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO sales (payment_method, subtotal_cents, discount_cents, total_cents, note, request_id, sold_at,
+                            second_payment_method, second_payment_cents)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![
             s.payment_method.as_str(),
             subtotal,
@@ -588,7 +653,9 @@ pub fn create_late(conn: &Connection, s: LateSale) -> Result<Sale> {
             subtotal - s.discount_cents,
             s.note.as_deref().filter(|n| !n.trim().is_empty()),
             request_id,
-            sold_at
+            sold_at,
+            s.second_payment.map(|p| p.method.as_str()),
+            s.second_payment.map(|p| p.cents)
         ],
     )?;
     let sale_id = tx.last_insert_rowid();
@@ -650,17 +717,20 @@ pub fn void(conn: &Connection, id: i64) -> Result<Sale> {
 }
 
 pub fn get(conn: &Connection, id: i64) -> Result<Sale> {
+    let mut second: (Option<String>, Option<i64>) = (None, None);
     let mut sale = conn
         .query_row(
             "SELECT id, status, payment_method, subtotal_cents, discount_cents, total_cents, note,
-                    coalesce(sold_at, created_at), created_at
+                    coalesce(sold_at, created_at), created_at, second_payment_method, second_payment_cents
                FROM sales WHERE id = ?1",
             [id],
             |r| {
+                second = (r.get(9)?, r.get(10)?);
                 Ok(Sale {
                     id: r.get(0)?,
                     status: r.get(1)?,
                     payment_method: r.get(2)?,
+                    second_payment: None,
                     subtotal_cents: r.get(3)?,
                     discount_cents: r.get(4)?,
                     total_cents: r.get(5)?,
@@ -674,6 +744,10 @@ pub fn get(conn: &Connection, id: i64) -> Result<Sale> {
         )
         .optional()?
         .ok_or(Error::NotFound)?;
+    if let (Some(method), Some(cents)) = second {
+        let method = Payment::parse(&method)?;
+        sale.second_payment = Some(SecondPayment { method, cents });
+    }
     let mut stmt = conn.prepare(
         "SELECT product_id, title, qty, unit_price_cents, discount_cents, line_total_cents
            FROM sale_items WHERE sale_id = ?1 ORDER BY id",
@@ -731,6 +805,7 @@ mod tests {
                 })
                 .collect(),
             payment_method: Payment::Cash,
+            second_payment: None,
             discount_cents: discount,
             note: None,
             request_id: None,
@@ -749,6 +824,7 @@ mod tests {
                 })
                 .collect(),
             payment_method: Payment::Cash,
+            second_payment: None,
             discount_cents: discount,
             note: None,
             request_id: None,
@@ -1023,6 +1099,69 @@ mod tests {
         assert_eq!(get_product(&conn, cup).unwrap().stock_qty, 6);
     }
 
+    const fn by(method: Payment, cents: i64) -> Option<SecondPayment> {
+        Some(SecondPayment { method, cents })
+    }
+
+    #[test]
+    fn a_sale_can_be_paid_with_two_methods_at_the_counter_at_a_fair_and_offline() {
+        let conn = open_in_memory().unwrap();
+        let a = create_product(&conn, &comic("A", "1", 1000, 9)).unwrap();
+        let second = by(Payment::Transfer, 300);
+        let s = create(
+            &conn,
+            NewSale {
+                second_payment: second,
+                ..sale(&[(a.id, 1)], 100)
+            },
+        )
+        .unwrap();
+        // Cash paid the other 600.
+        assert_eq!((s.payment_method.as_str(), s.total_cents), ("cash", 900));
+        assert_eq!(s.second_payment, second);
+        let s = create_late(
+            &conn,
+            LateSale {
+                second_payment: second,
+                ..late("2026-12-10 03:00:00", &[(a.id, 1)], 0)
+            },
+        )
+        .unwrap();
+        assert_eq!(s.second_payment, second);
+        let s = record_sent(
+            &conn,
+            SentSale {
+                second_payment: second,
+                ..sent("r1", "2026-12-10 12:00:00", &[(a.id, 1, 1000)])
+            },
+        )
+        .unwrap();
+        assert_eq!(s.second_payment, second);
+        assert_eq!(void(&conn, s.id).unwrap().second_payment, second);
+    }
+
+    #[test]
+    fn two_methods_must_differ_and_each_pay_a_part() {
+        let conn = open_in_memory().unwrap();
+        let a = create_product(&conn, &comic("A", "1", 1000, 9)).unwrap();
+        // The total is 900: the discount counts first.
+        for second in [
+            by(Payment::Cash, 300),
+            by(Payment::Card, 0),
+            by(Payment::Card, -1),
+            by(Payment::Card, 900),
+            by(Payment::Card, 901),
+        ] {
+            let s = NewSale {
+                second_payment: second,
+                ..sale(&[(a.id, 1)], 100)
+            };
+            assert!(create(&conn, s).is_err(), "{second:?}");
+        }
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM sales"), 0);
+        assert_eq!(get_product(&conn, a.id).unwrap().stock_qty, 9);
+    }
+
     #[test]
     fn the_sale_discount_is_shared_by_what_is_left_of_each_line() {
         // The owner's example: $ 6.000 and $ 10.000 left, $ 1.600 off.
@@ -1121,6 +1260,7 @@ mod tests {
                 })
                 .collect(),
             payment_method: Payment::Card,
+            second_payment: None,
             discount_cents: 0,
             note: None,
         }

@@ -140,10 +140,18 @@ export interface SaleItem {
 	line_total_cents: number;
 }
 
+/** The second method of a sale paid with two (sales rule 10). */
+export interface SecondPayment {
+	method: Payment;
+	cents: number;
+}
+
 export interface Sale {
 	id: number;
 	status: 'completed' | 'voided';
+	/** With a second payment, this one paid the rest of the total. */
 	payment_method: Payment;
+	second_payment: SecondPayment | null;
 	subtotal_cents: number;
 	discount_cents: number;
 	total_cents: number;
@@ -170,6 +178,7 @@ export interface NewLateSale {
 	day_start: string;
 	items: NewSaleItem[];
 	payment_method: Payment;
+	second_payment: SecondPayment | null;
 	discount_cents: number;
 	note?: string;
 	request_id: string;
@@ -252,6 +261,7 @@ function call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
 export interface NewSale {
 	items: NewSaleItem[];
 	payment_method: Payment;
+	second_payment: SecondPayment | null;
 	discount_cents: number;
 	note?: string;
 	/** From `newRequestId()`. The same id again returns the sale already saved. */

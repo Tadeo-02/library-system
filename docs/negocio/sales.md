@@ -26,12 +26,15 @@
    and not per unit, from 0 up to quantity × unit price. Merch has no cap. Books and comics are capped at 10 % by
    law, counting both discounts: see rule 9 in [prices.md](prices.md). It is `sale_items.discount_cents`;
    `line_total_cents` is already less it.
+10. **Two payment methods in one sale, at most.** They are two different methods, each pays a part, and the two parts
+    add up to the total exactly: the clerk types the digital part (card or transfer) and the app works out the
+    rest. Change, if any, is given only in cash and is not part of the split. (Owner, 2026-12-16.) Any two methods
+    can be mixed. With cash and `other`, the clerk types the `other` part. (Owner, 2026-12-17.) The second method
+    and its amount are `sales.second_payment_method` and `second_payment_cents`; `payment_method` paid the rest. On
+    the screen Vender it is the button "Dividir pago".
 
 ## Not built yet
 
-10. **Two payment methods in one sale, at most.** The two parts add up to the total exactly: the clerk balances
-    them with the digital method (card or transfer). Change, if any, is given only in cash and is not part of
-    the split. Today a sale has one `payment_method`. (Owner, 2026-12-16.)
 11. There are no surcharges (no extra for card, no cash discount built in).
 12. **Returning part of a sale.** A customer can return one or more items of a sale, and the rest of the sale
     stays. Voiding the whole sale (rule 7) is still possible. A return gives back the stock of the returned

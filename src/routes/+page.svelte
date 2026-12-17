@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import {
 		api,
 		dayStartUtc,
@@ -22,8 +23,9 @@
 		subtotal,
 		type CartLine
 	} from '#lib/cart.ts';
-	import { count, kindLabels, paymentLabels } from '#lib/labels.ts';
+	import { count, kindLabels, paymentLabels, paymentText } from '#lib/labels.ts';
 	import { formatCents, parseCents } from '#lib/money.ts';
+	import { otherMethod, splitPayment } from '#lib/payment.ts';
 	import { editionLabel, seriesLabel } from '#lib/product.ts';
 	import ProductName from '#lib/ProductName.svelte';
 
@@ -33,6 +35,10 @@
 	let cart = $state<CartLine[]>([]);
 	let discount = $state('');
 	let payment = $state<Payment>('cash');
+	// A second method, only when the clerk splits the payment (sales rule 10).
+	let second = $state<Payment | null>(null);
+	let splitTyped = $state('');
+	let splitBox = $state<HTMLInputElement>();
 	let error = $state('');
 	let lastSale = $state<Sale | null>(null);
 	let last = $state<Product | null>(null);
@@ -94,16 +100,17 @@
 	const sub = $derived(subtotal(priced));
 	const discountCents = $derived(discount.trim() ? parseCents(discount) : 0);
 	const total = $derived(sub - (discountCents ?? 0));
+	const split = $derived(second && splitPayment(payment, second, splitTyped, total));
 	const short = $derived(shortLines(cart));
 	// One id per sale attempt: sending the same sale again (F12 pressed twice) reuses the id, and the
 	// sale is saved once. A change to the cart, discount or payment makes a new sale with a new id.
 	const requestId = $derived.by(() => {
-		void JSON.stringify([cart, discount, payment, fair, fairDay]);
+		void JSON.stringify([cart, discount, payment, second, splitTyped, fair, fairDay]);
 		return newRequestId();
 	});
 	// A change to the sale is a new sale: the question goes away.
 	$effect(() => {
-		void JSON.stringify([cart, discount, payment]);
+		void JSON.stringify([cart, discount, payment, second, splitTyped]);
 		askShort = false;
 	});
 
@@ -144,6 +151,22 @@
 		}
 	}
 
+	async function openSplit() {
+		second = otherMethod(payment);
+		await tick();
+		splitBox?.focus();
+	}
+
+	function closeSplit() {
+		second = null;
+		splitTyped = '';
+	}
+
+	/** The first method changed to the one picked as second: they must differ. */
+	function keepMethodsApart() {
+		if (second === payment) second = otherMethod(payment);
+	}
+
 	async function complete(allowShort = false) {
 		error = '';
 		askShort = false;
@@ -160,6 +183,11 @@
 			}
 			items.push({ product_id: l.product.id, qty: l.qty, discount_cents });
 		}
+		if (split && !split.second) {
+			error = `Escribir cuánto se paga con ${paymentLabels[split.typedMethod]}: más de $ 0 y menos que el total.`;
+			return;
+		}
+		const second_payment = split?.second ?? null;
 		if (fair && (!fairDay || fairDay > today())) {
 			error = 'Elegir el día de la feria: hoy o un día anterior.';
 			return;
@@ -170,6 +198,7 @@
 						day_start: dayStartUtc(fairDay),
 						items,
 						payment_method: payment,
+						second_payment,
 						discount_cents: discountCents,
 						request_id: requestId
 					})
@@ -177,6 +206,7 @@
 						{
 							items,
 							payment_method: payment,
+							second_payment,
 							discount_cents: discountCents,
 							request_id: requestId
 						},
@@ -186,6 +216,7 @@
 			last = null;
 			discount = '';
 			payment = 'cash';
+			closeSplit();
 			scanBox.focus();
 		} catch (err) {
 			if (isShortStockError(err)) askShort = true;
@@ -243,7 +274,7 @@
 				{lastSale.pending
 					? 'Venta guardada, por enviar'
 					: `${fair ? 'Venta de feria' : 'Venta'} #${lastSale.id} guardada`}:
-				{formatCents(lastSale.total_cents)} ({paymentLabels[lastSale.payment_method]}).
+				{formatCents(lastSale.total_cents)} ({paymentText(lastSale)}).
 			</p>
 		{/if}
 
@@ -403,11 +434,44 @@
 			<div class="methods">
 				{#each methods as [value, label] (value)}
 					<label class:on={payment === value}>
-						<input type="radio" name="payment" {value} bind:group={payment} />
+						<input
+							type="radio"
+							name="payment"
+							{value}
+							bind:group={payment}
+							onchange={keepMethodsApart}
+						/>
 						{label}
 					</label>
 				{/each}
 			</div>
+			{#if split}
+				<div class="line">
+					<label class="label" for="second">Segundo medio</label>
+					<select id="second" bind:value={second}>
+						{#each methods.filter(([m]) => m !== payment) as [value, label] (value)}
+							<option {value}>{label}</option>
+						{/each}
+					</select>
+				</div>
+				<div class="line">
+					<label class="label" for="split">Con {paymentLabels[split.typedMethod]}</label>
+					<input
+						id="split"
+						class="num"
+						bind:this={splitBox}
+						bind:value={splitTyped}
+						placeholder="0"
+					/>
+				</div>
+				<div class="line">
+					<span class="label">Con {paymentLabels[split.restMethod]}</span>
+					<output class="sub">{split.rest === null ? '—' : formatCents(split.rest)}</output>
+				</div>
+				<button type="button" class="secondary small" onclick={closeSplit}>Un solo medio</button>
+			{:else}
+				<button type="button" class="secondary small" onclick={openSplit}>Dividir pago</button>
+			{/if}
 		</fieldset>
 		<div class="total">
 			<span class="label">Total a cobrar</span>
@@ -572,6 +636,7 @@
 	.sub {
 		font-size: 20px;
 	}
+	.line select,
 	.line input {
 		width: 130px;
 	}
@@ -586,6 +651,9 @@
 		display: grid;
 		grid-template-columns: 1fr 1fr;
 		border: 1px solid var(--ink);
+	}
+	.methods + * {
+		margin-top: 8px;
 	}
 	.methods label {
 		font-family: var(--display);
