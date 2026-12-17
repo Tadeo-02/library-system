@@ -118,8 +118,8 @@ Hecho en la PR 4: `src-tauri/src/online.rs`, `db/src/outbox.rs` (la cola) y `db/
 ### Copias de seguridad
 
 - El servidor hace las suyas.
-- Cada PC sigue haciendo las de hoy (al abrir, cada 2 horas y al pendrive). Su copia tiene todos los datos, así
-  que sirve de segundo respaldo.
+- Cada PC sigue haciendo las de hoy, al abrir y cada 2 horas, sin pendrive (decisión 0011). Su copia tiene
+  todos los datos, así que sirve de segundo respaldo.
 - En modo En línea, restaurar se hace en el servidor y no en las PCs, porque la copia de cada PC se vuelve a
   bajar del servidor. (Dueño, 2026-12-16.)
 - Si se pierde el servidor y sus copias, uno nuevo arranca desde la copia completa más nueva de una PC. Después
