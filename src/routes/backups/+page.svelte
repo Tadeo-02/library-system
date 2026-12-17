@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { api, daysSince, localTime, type Backup, type BackupStatus } from '#lib/api.ts';
+	import { api, localTime, type Backup, type BackupStatus } from '#lib/api.ts';
 	import { formatSize } from '#lib/size.ts';
 
 	let status = $state<BackupStatus | null>(null);
@@ -14,7 +14,15 @@
 		[...new Set([7, 14, 30, 90, status?.settings.keep ?? 14])].sort((a, b) => a - b)
 	);
 
+	// Decision 0011: the copy off the shop is the online server, not a pendrive.
+	let online = $state(false);
+
 	async function load() {
+		// Never waits on the connection: the buttons stay usable.
+		api
+			.connectionStatus()
+			.then((c) => (online = c.online))
+			.catch(() => {});
 		status = await api.backupStatus();
 	}
 
@@ -58,18 +66,6 @@
 			const dir = await api.exportSheets();
 			if (dir) notice = `Planillas guardadas en ${dir}.`;
 		});
-
-	/** Why the shop would lose data if this computer broke today. Null when all is well. */
-	const risk = $derived.by(() => {
-		if (!status) return null;
-		const { extra_dir, extra_at } = status.settings;
-		if (!extra_dir) return 'Todas las copias están en esta PC. Si se rompe, se pierde todo.';
-		if (!extra_at) return 'La segunda carpeta todavía no tiene copias. Hacer una ahora.';
-		const days = daysSince(extra_at);
-		return days > 7
-			? `La última copia en la segunda carpeta es de hace ${days} días. Conectarla y hacer una copia.`
-			: null;
-	});
 
 	const pickFolder = () =>
 		run(async () => {
@@ -115,9 +111,13 @@
 			<span class="path">{status.dir}</span>. Quedan las últimas {status.settings.keep} y también una
 			por día de los últimos {status.settings.keep} días con copias.
 		</p>
+		<p class="muted">
+			{online
+				? 'Esta PC está en modo En línea: los datos también están en el servidor.'
+				: 'Esta PC está en modo Local: las copias quedan solo en esta PC.'}
+		</p>
 
 		<h2>Segunda carpeta</h2>
-		{#if risk}<p class="error">{risk}</p>{/if}
 		<div class="row">
 			{#if status.settings.extra_dir}
 				<span>Cada copia nueva también va a</span>
@@ -131,7 +131,7 @@
 					Dejar de copiar
 				</button>
 			{:else}
-				<span class="muted">Elegir un pendrive o un disco externo.</span>
+				<span class="muted">Opcional: copiar también cada copia nueva a otra carpeta.</span>
 				<button class="secondary small" disabled={busy} onclick={pickFolder}>Elegir carpeta</button>
 			{/if}
 		</div>

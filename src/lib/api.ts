@@ -370,11 +370,6 @@ export function today(): string {
 	return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-/** Whole days since a SQLite UTC time. */
-export function daysSince(utc: string, now = Date.now()): number {
-	return Math.floor((now - Date.parse(utc.replace(' ', 'T') + 'Z')) / 86_400_000);
-}
-
 /** SQLite UTC time ("YYYY-MM-DD HH:MM:SS") shown in local time. */
 export function localTime(utc: string, withDate = false): string {
 	const d = new Date(utc.replace(' ', 'T') + 'Z');
