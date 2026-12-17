@@ -389,11 +389,6 @@ export function today(): string {
 	return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-/** Whole days since a SQLite UTC time. */
-export function daysSince(utc: string, now = Date.now()): number {
-	return Math.floor((now - Date.parse(utc.replace(' ', 'T') + 'Z')) / 86_400_000);
-}
-
 const pad = (n: number) => String(n).padStart(2, '0');
 
 /** The local day ("YYYY-MM-DD") of a SQLite UTC time. */
