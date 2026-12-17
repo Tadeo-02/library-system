@@ -5,6 +5,8 @@
 pub mod contributors;
 pub mod error;
 pub mod handle;
+pub mod mirror;
+pub mod outbox;
 pub mod prices;
 pub mod products;
 pub mod sales;
@@ -27,6 +29,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0006_internal_codes.sql"),
     include_str!("../migrations/0007_sale_request_id.sql"),
     include_str!("../migrations/0008_offline_sales.sql"),
+    include_str!("../migrations/0009_local_queue.sql"),
 ];
 
 /// Open (or create) the database file and bring its schema up to date.

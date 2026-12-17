@@ -43,7 +43,7 @@
 Methods today: `cash` Efectivo, `card` Tarjeta, `transfer` Transferencia, `other` Otro. Not built yet: `web`
 "Web (ya pagado)", for preorders paid on the website (rule 25).
 
-## Online mode (not built yet)
+## Online mode (built; on once there is a server: PR 5)
 
 Decision: [0009](../decisiones/0009-online-database-offline-sales.md).
 
@@ -108,7 +108,7 @@ Decision: [0010](../decisiones/0010-preorders-sold-on-the-website.md).
     - Voiding it or returning part of it gives the stock back as usual. The money goes back through the
       website, not the drawer: by rule 13 the same method is `web`, and the app only records it.
 
-## Offline sales reaching the server (built in the server; online mode not on yet)
+## Offline sales reaching the server (built; on once there is a server: PR 5)
 
 Decision: [0009](../decisiones/0009-online-database-offline-sales.md).
 
@@ -123,6 +123,8 @@ Decision: [0009](../decisiones/0009-online-database-offline-sales.md).
     can fix it. The server can then only refuse a sale for what the PC can't know, such as a product the server
     doesn't have (a server rebuilt from an older copy). It answers "venta con problema" and saves nothing. The
     PC keeps that sale in a list "Ventas con problema", shows it in the top notice and keeps sending the rest of
-    its queue. Someone fixes it by hand and sends it again. It is never deleted. (Owner, 2026-12-16.)
+    its queue. Someone fixes it by hand and sends it again. It is never deleted. (Owner, 2026-12-16.) Until it
+    reaches the server, it still counts against the stock the PC shows, like any sale in the queue (rule 14):
+    the item left the shop.
 
 See [open-questions.md](open-questions.md) for what is still unknown.

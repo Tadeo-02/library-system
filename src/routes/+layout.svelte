@@ -4,9 +4,37 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { api, type ConnectionStatus } from '#lib/api.ts';
+	import { count } from '#lib/labels.ts';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
+
+	// Online mode: a small notice on top. Selling never waits for it.
+	let status = $state<ConnectionStatus | null>(null);
+	async function refresh() {
+		status = await api.connectionStatus().catch(() => null);
+	}
+	refresh();
+	$effect(() => {
+		const timer = setInterval(refresh, 3000);
+		return () => clearInterval(timer);
+	});
+	const notice = $derived.by(() => {
+		if (!status?.online) return null;
+		const parts: string[] = [];
+		if (status.update_needed) parts.push('Hay que actualizar la app');
+		else if (!status.connected) parts.push('Sin conexión');
+		else if (status.error) parts.push(status.error);
+		if (status.pending) parts.push(count(status.pending, 'venta por enviar', 'ventas por enviar'));
+		if (status.problems)
+			parts.push(count(status.problems, 'venta con problema', 'ventas con problema'));
+		if (!parts.length) return null;
+		return {
+			text: parts.join(' · '),
+			bad: status.update_needed || !status.connected || !!status.error || status.problems > 0
+		};
+	});
 
 	const today = new Date().toLocaleDateString('es-AR', {
 		weekday: 'short',
@@ -20,7 +48,8 @@
 		{ path: '/prices', label: 'Precios', key: 'F3' },
 		{ path: '/sales', label: 'Ventas', key: 'F4' },
 		{ path: '/backups', label: 'Copias', key: 'F5' },
-		{ path: '/history', label: 'Historial', key: 'F6' }
+		{ path: '/history', label: 'Historial', key: 'F6' },
+		{ path: '/connection', label: 'Conexión', key: 'F7' }
 	] as const;
 
 	function onkeydown(e: KeyboardEvent) {
@@ -50,6 +79,13 @@
 		<span class="today">{today}</span>
 	</nav>
 
+	<!-- Always there, so the grid keeps its three rows. -->
+	<div role="status">
+		{#if notice}
+			<a class="notice" class:bad={notice.bad} href={resolve('/connection')}>{notice.text}</a>
+		{/if}
+	</div>
+
 	<main>
 		{@render children()}
 	</main>
@@ -58,7 +94,7 @@
 <style>
 	.app {
 		display: grid;
-		grid-template-rows: 44px 1fr;
+		grid-template-rows: 44px auto 1fr;
 		height: 100vh;
 	}
 	nav {
@@ -106,6 +142,19 @@
 		text-transform: none;
 		letter-spacing: 0;
 		color: #c4c4c4;
+	}
+	.notice {
+		display: block;
+		padding: 4px 20px;
+		border-bottom: 1px solid var(--ink);
+		background: var(--yellow-tint);
+		color: var(--ink);
+		font-weight: 600;
+		text-decoration: none;
+	}
+	.notice.bad {
+		background: var(--danger-tint);
+		color: var(--danger);
 	}
 	main {
 		min-height: 0;

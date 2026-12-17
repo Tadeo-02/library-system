@@ -18,6 +18,28 @@ const LIST_LIMIT: u32 = 200;
 /// Rows each section of the history shows.
 const HISTORY_LIMIT: u32 = 50;
 
+/// Commands that only read. In online mode they run on the PC's copy; every other command changes data and
+/// goes to the server (plan in `docs/arquitectura-2-pcs.md`).
+pub const READS: &[&str] = &[
+    "app_info",
+    "search_products",
+    "matching_product_ids",
+    "find_products_by_code",
+    "product_detail",
+    "product_options",
+    "stock_movements",
+    "preview_price_change",
+    "sales_for_day",
+    "recent_sales",
+    "price_history",
+    "preview_price_undo",
+    "stock_history",
+];
+
+pub fn is_read(name: &str) -> bool {
+    READS.contains(&name)
+}
+
 /// Run the command `name` with its arguments, a JSON object, and return its result as JSON.
 pub fn handle(conn: &Connection, name: &str, args: Value) -> Result<Value> {
     let args = if args.is_null() {
@@ -271,6 +293,26 @@ mod tests {
             err.to_string()
                 .starts_with("Datos inválidos para product_detail")
         );
+    }
+
+    /// A read never writes: it runs on the PC's copy in online mode.
+    #[test]
+    fn reads_change_nothing() {
+        let conn = db::open_in_memory().unwrap();
+        let id = new_product(&conn, "Saga 1", 1500, 3);
+        let version = || -> i64 {
+            conn.query_row("SELECT total_changes()", [], |r| r.get(0))
+                .unwrap()
+        };
+        let before = version();
+        let args = json!({
+            "query": "saga", "code": "1", "id": id, "product_id": id, "day": "2026-12-16",
+            "change": { "mode": "percent", "value": 1000, "product_ids": [id], "note": null }
+        });
+        for name in READS {
+            let _ = handle(&conn, name, args.clone());
+        }
+        assert_eq!(version(), before);
     }
 
     /// Every command `src/lib/api.ts` calls has a handler here.

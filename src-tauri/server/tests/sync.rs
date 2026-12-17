@@ -477,3 +477,210 @@ async fn a_sale_the_server_cant_save_is_a_problem_not_an_error_to_retry() {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(v["error"].as_str().unwrap().starts_with("Datos inválidos"));
 }
+
+/// Download what changed into a PC's copy, as the app does: everything if it never synced or the server
+/// is another one.
+async fn pull(pc: &Pc<'_>, copy: &Connection) {
+    use library_db::mirror::{self, Page};
+    let state = mirror::state(copy).unwrap();
+    let mut since = state.as_ref().map_or(0, |s| s.1);
+    let mut pages: Vec<Page> = Vec::new();
+    loop {
+        let page: Page = serde_json::from_value(pc.changes(since).await).unwrap();
+        since = page.next;
+        let more = page.more;
+        pages.push(page);
+        if !more {
+            break;
+        }
+    }
+    let same_server = state
+        .as_ref()
+        .is_some_and(|(epoch, _)| *epoch == pages[0].epoch);
+    if state.is_some() && !same_server {
+        // Another server: start again from 0.
+        mirror::reset(copy).unwrap();
+        return Box::pin(pull(pc, copy)).await;
+    }
+    let full = state.is_none();
+    mirror::apply(copy, &pages, full).unwrap();
+}
+
+/// Every synced table, row by row, as text.
+fn dump(conn: &Connection) -> Vec<String> {
+    let mut out = Vec::new();
+    for t in library_db::mirror::synced_tables(conn).unwrap() {
+        let mut stmt = conn
+            .prepare(&format!(
+                "SELECT * FROM {}",
+                library_db::mirror::quote(&t.name)
+            ))
+            .unwrap();
+        let n = stmt.column_count();
+        let mut rows: Vec<String> = stmt
+            .query_map([], |r| {
+                let cells: Vec<String> = (0..n)
+                    .map(|i| format!("{:?}", r.get_ref(i).unwrap()))
+                    .collect();
+                Ok(format!("{} {}", t.name, cells.join("|")))
+            })
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        rows.sort();
+        out.extend(rows);
+    }
+    out
+}
+
+#[tokio::test]
+async fn a_pcs_copy_ends_up_the_same_as_the_server() {
+    let srv = empty_server().await;
+    let a = srv.pc("Mostrador").await;
+    let b = srv.pc("Depósito").await;
+    let copy = library_db::open_in_memory().unwrap();
+    // Local data the PC had before is replaced by the server's.
+    library_db::handle::handle(
+        &copy,
+        "create_tag",
+        json!({ "group": "genre", "name": "Solo en esta PC" }),
+    )
+    .unwrap();
+    pull(&b, &copy).await;
+    assert_eq!(dump(&copy), srv.db(dump).await);
+
+    // Writes that fire triggers on the server: stock from movements, price history.
+    let tag = a
+        .ok("create_tag", json!({ "group": "genre", "name": "Terror" }))
+        .await;
+    let id = a.new_product("Saga 1", 1500, 2).await;
+    a.ok(
+        "update_product",
+        json!({ "id": id, "product": {
+            "kind": "comic", "isbn": null, "barcode": null, "title": "Saga 1",
+            "contributors": [{ "name": "Brian K. Vaughan", "role": "writer" }],
+            "publisher": "Image", "series": null, "issue_number": null,
+            "volume": null, "series_total": null, "edition": null, "variant": null,
+            "format": null, "pages": null, "release_date": null, "is_preorder": false,
+            "price_cents": 1500, "tag_ids": [tag]
+        }}),
+    )
+    .await;
+    a.ok(
+        "apply_price_change",
+        json!({ "change": { "product_ids": [id], "mode": "percent", "value": 1000, "note": null } }),
+    )
+    .await;
+    a.ok(
+        "adjust_stock",
+        json!({ "product_id": id, "delta": 3, "reason": "purchase", "note": null }),
+    )
+    .await;
+    let s = a
+        .ok("send_sale", sale(A1, "2026-12-10 18:00:00", id, 9, 1650))
+        .await;
+    a.ok("void_sale", json!({ "id": s["id"] })).await;
+
+    pull(&b, &copy).await;
+    assert_eq!(dump(&copy), srv.db(dump).await);
+    // The triggers were put back: the copy still works as a database of its own.
+    assert_eq!(
+        library_db::products::get(&copy, id).unwrap().stock_qty,
+        srv.db(move |c| library_db::products::get(c, id).unwrap().stock_qty)
+            .await
+    );
+    let triggers: i64 = copy
+        .query_row(
+            "SELECT count(*) FROM sqlite_schema WHERE type = 'trigger'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(triggers, 2);
+
+    // Tags taken off a product leave the copy too.
+    a.ok(
+        "update_product",
+        json!({ "id": id, "product": {
+            "kind": "comic", "isbn": null, "barcode": null, "title": "Saga 1",
+            "contributors": [], "publisher": "Image", "series": null, "issue_number": null,
+            "volume": null, "series_total": null, "edition": null, "variant": null,
+            "format": null, "pages": null, "release_date": null, "is_preorder": false,
+            "price_cents": 1650, "tag_ids": []
+        }}),
+    )
+    .await;
+    pull(&b, &copy).await;
+    assert_eq!(dump(&copy), srv.db(dump).await);
+}
+
+#[tokio::test]
+async fn another_server_means_downloading_everything_again() {
+    let srv = empty_server().await;
+    let a = srv.pc("Mostrador").await;
+    a.new_product("Saga 1", 1500, 2).await;
+    let copy = library_db::open_in_memory().unwrap();
+    pull(&a, &copy).await;
+    // A server rebuilt from a copy: same data, a new epoch, change numbers from the start.
+    srv.db(|c| {
+        // The change log and the epoch go, as on a server rebuilt from a PC's copy. The paired PCs stay,
+        // so the test can go on.
+        let server_things: Vec<(String, String)> = c
+            .prepare(
+                "SELECT type, name FROM sqlite_schema
+                  WHERE name IN ('server_changes', 'server_state')
+                     OR (type = 'trigger' AND name LIKE 'server\\_%' ESCAPE '\\')",
+            )
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        for (kind, name) in server_things {
+            c.execute_batch(&format!("DROP {kind} IF EXISTS \"{name}\""))
+                .unwrap();
+        }
+        setup(c).unwrap();
+    })
+    .await;
+    a.new_product("Saga 2", 1500, 2).await;
+    pull(&a, &copy).await;
+    assert_eq!(dump(&copy), srv.db(dump).await);
+}
+
+#[tokio::test]
+async fn a_change_sent_again_with_the_same_id_is_made_once() {
+    let srv = empty_server().await;
+    let a = srv.pc("Mostrador").await;
+    let id = a.new_product("Saga 1", 1500, 1).await;
+    let url = format!("{}/api/adjust_stock", srv.url);
+    let body = json!({ "product_id": id, "delta": 2, "reason": "purchase", "note": null });
+    for _ in 0..2 {
+        let (status, v) = a
+            .send(
+                srv.http
+                    .post(&url)
+                    .header(library_server::REQUEST_ID_HEADER, A1)
+                    .json(&body),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+        assert_eq!(v["stock_qty"], 3);
+    }
+    assert_eq!(a.stock(id).await, 3);
+    // A change a rule refused wasn't made: the same id may go again and be made then.
+    let bad = json!({ "product_id": id, "delta": -9, "reason": "loss", "note": null });
+    let good = json!({ "product_id": id, "delta": -1, "reason": "loss", "note": null });
+    for (body, status) in [(bad, StatusCode::BAD_REQUEST), (good, StatusCode::OK)] {
+        let (got, v) = a
+            .send(
+                srv.http
+                    .post(&url)
+                    .header(library_server::REQUEST_ID_HEADER, B1)
+                    .json(&body),
+            )
+            .await;
+        assert_eq!(got, status, "{v}");
+    }
+    assert_eq!(a.stock(id).await, 2);
+}

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { daysSince, newRequestId } from './api.ts';
+import { daysSince, isShortStockError, newRequestId, SHORT_STOCK } from './api.ts';
 
 it('counts whole days since a database time', () => {
 	const now = Date.parse('2026-12-14T12:00:00Z');
@@ -23,4 +23,9 @@ it('makes a UUID v4 without randomUUID too', () => {
 	} finally {
 		Object.defineProperty(crypto, 'randomUUID', { value: randomUUID, configurable: true });
 	}
+});
+
+it('knows the question about selling without stock', () => {
+	expect(isShortStockError(SHORT_STOCK)).toBe(true);
+	expect(isShortStockError('"Saga 1": solo hay 1 en stock')).toBe(false);
 });

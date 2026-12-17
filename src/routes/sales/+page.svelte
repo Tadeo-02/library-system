@@ -63,15 +63,18 @@
 			</tr>
 		</thead>
 		<tbody>
-			{#each sales as s (s.id)}
+			<!-- Sales still in the queue have no number yet (id 0): keyed by their place. -->
+			{#each sales as s, i (s.pending ? `p${i}` : s.id)}
 				<tr class:voided={s.status === 'voided'}>
-					<td class="num code id">{s.id}</td>
+					<td class="num code id">{s.pending ? '' : s.id}</td>
 					<td>{localTime(s.sold_at)}</td>
 					<td>{s.items.map((i) => `${i.qty} × ${i.title}`).join(', ')}</td>
 					<td>{paymentLabels[s.payment_method]}</td>
 					<td class="num">{formatCents(s.total_cents)}</td>
 					<td class="num actions">
-						{#if s.status === 'voided'}
+						{#if s.pending}
+							<span class="stamp">Por enviar</span>
+						{:else if s.status === 'voided'}
 							<span class="stamp">Anulada</span>
 						{:else if confirming === s.id}
 							<button class="danger small" onclick={() => voidSale(s.id)}>Sí, anular</button>

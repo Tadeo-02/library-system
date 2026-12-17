@@ -28,6 +28,9 @@
 	let notice = $state('');
 	// Set when a save was refused because another product has the same code.
 	let saveAnyway = $state<(() => void) | null>(null);
+	// Online mode: other PCs that haven't synced in 10 minutes may have sales not sent yet, so a count made
+	// now can end up off (stock rule 14). It warns; it doesn't block.
+	let stalePcs = $state<string[]>([]);
 
 	let qty = $state('');
 	let reason = $state<StockReason>('purchase');
@@ -107,13 +110,22 @@
 		}
 	}
 
-	async function moveStock(e: SubmitEvent) {
-		e.preventDefault();
+	async function moveStock(e: SubmitEvent | null, anyway = false) {
+		e?.preventDefault();
 		if (!selected) return;
 		const n = Math.abs(Math.trunc(Number(qty)));
 		if (!n) {
 			error = 'Escribir una cantidad';
 			return;
+		}
+		stalePcs = [];
+		if (!anyway) {
+			const status = await api.connectionStatus().catch(() => null);
+			const stale = status?.online ? status.others.filter((o) => o.stale) : [];
+			if (stale.length) {
+				stalePcs = stale.map((o) => o.name);
+				return;
+			}
 		}
 		// Losses remove stock; adjustments use the sign typed.
 		const delta = reason === 'loss' ? -n : reason === 'adjustment' ? Math.trunc(Number(qty)) : n;
@@ -183,6 +195,14 @@
 			</div>
 		{/if}
 		{#if notice}<p class="ok" role="status">{notice}</p>{/if}
+		{#if stalePcs.length}
+			<p class="error" role="alert">
+				{stalePcs.join(', ')} no se sincroniza hace más de 10 minutos: puede tener ventas sin enviar,
+				y este cambio de stock puede quedar corrido por esas ventas.
+				<button class="danger small" onclick={() => moveStock(null, true)}>Cambiar igual</button>
+				<button class="secondary small" onclick={() => (stalePcs = [])}>No</button>
+			</p>
+		{/if}
 		{#if creating}
 			<h2>Producto nuevo</h2>
 			<ProductForm

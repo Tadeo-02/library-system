@@ -11,7 +11,8 @@
 //! - `GET /api/changes?since=N`: the rows changed after change number N.
 //! - `GET /api/devices`: the paired PCs and when each last synced (stock rule 14).
 //! - `POST /api/send_sale`: a sale from a PC's queue (sales rules 14, 16, 26 and 27). 422: it can't be saved.
-//! - `POST /api/<command>`: any other command of `library_db::handle`, with its arguments as JSON.
+//! - `POST /api/<command>`: any other command of `library_db::handle`, with its arguments as JSON. With an
+//!   `x-request-id`, the same id again gets the first answer and changes nothing.
 
 pub mod changes;
 pub mod pairing;
@@ -24,7 +25,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -35,6 +36,8 @@ use library_db::{handle, sales};
 /// The app version this server accepts: its own. Both come from `workspace.package.version`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const VERSION_HEADER: &str = "x-app-version";
+/// A unique id per change a PC sends to `/api/<command>`, so a change sent again is made once.
+pub const REQUEST_ID_HEADER: &str = "x-request-id";
 /// Changes in one page at most.
 const PAGE_LIMIT: u32 = 2000;
 
@@ -299,6 +302,11 @@ async fn command(
     headers: HeaderMap,
     bytes: Bytes,
 ) -> ApiResult {
+    let request_id = headers
+        .get(REQUEST_ID_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.trim().to_ascii_lowercase())
+        .filter(|v| !v.is_empty() && v.len() <= 64);
     authed(&server, &headers, move |conn, _| {
         let args: Value = body(&name, &bytes)?;
         // In online mode every sale goes through the PC's queue and `send_sale`, with the PC's prices.
@@ -307,7 +315,58 @@ async fn command(
                 "En modo En línea las ventas se mandan con send_sale".into(),
             )));
         }
-        Ok(axum::Json(handle::handle(conn, &name, args)?))
+        let Some(id) = request_id else {
+            return Ok(axum::Json(handle::handle(conn, &name, args)?));
+        };
+        // Sent again after a lost answer: the same answer, and the change isn't made twice.
+        let saved: Option<String> = conn
+            .query_row(
+                "SELECT response FROM server_requests WHERE id = ?1",
+                [&id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(Error::from)?;
+        match saved.as_deref() {
+            // Made, but its answer couldn't be kept: say so rather than make it again.
+            Some("") => {
+                return Err(ApiError::new(
+                    StatusCode::CONFLICT,
+                    "El cambio ya se hizo, pero se perdió la respuesta. Revisarlo antes de hacerlo de nuevo.",
+                ));
+            }
+            Some(saved) => {
+                let value = serde_json::from_str(saved).map_err(|_| ApiError::internal())?;
+                return Ok(axum::Json(value));
+            }
+            None => {}
+        }
+        // The id is kept before the change (the change commits on its own), so a failure after the change
+        // can never make it twice.
+        conn.execute(
+            "DELETE FROM server_requests WHERE created_at < datetime('now', '-7 days')",
+            [],
+        )
+        .map_err(Error::from)?;
+        conn.execute(
+            "INSERT INTO server_requests (id, response) VALUES (?1, '')",
+            [&id],
+        )
+        .map_err(Error::from)?;
+        let value = match handle::handle(conn, &name, args) {
+            Ok(value) => value,
+            Err(e) => {
+                // Not made: the same id may try again.
+                let _ = conn.execute("DELETE FROM server_requests WHERE id = ?1", [&id]);
+                return Err(e.into());
+            }
+        };
+        conn.execute(
+            "UPDATE server_requests SET response = ?2 WHERE id = ?1",
+            rusqlite::params![id, value.to_string()],
+        )
+        .map_err(Error::from)?;
+        Ok(axum::Json(value))
     })
     .await
 }

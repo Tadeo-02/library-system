@@ -12,14 +12,15 @@ use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::backup::{Backups, Item, Made, Settings};
-use crate::db::handle::handle;
-use crate::error::Result;
+use crate::db::outbox;
+use crate::error::{Error, Result};
 use crate::export;
+use crate::online::{self, Online};
 
 pub struct Db(pub Mutex<Connection>);
 
 impl Db {
-    fn conn(&self) -> MutexGuard<'_, Connection> {
+    pub fn conn(&self) -> MutexGuard<'_, Connection> {
         // A panic while holding the lock can't leave SQLite half-written
         // (transactions roll back), so a poisoned lock is safe to reuse.
         self.0.lock().unwrap_or_else(|e| e.into_inner())
@@ -27,10 +28,59 @@ impl Db {
 }
 
 /// Every command that reads or writes the shop's data goes through `db::handle`: see
-/// `src-tauri/db/src/handle.rs`. `args` is a JSON object with the command's arguments.
-#[tauri::command]
-pub fn call(db: State<Db>, name: String, args: Option<Value>) -> Result<Value> {
-    handle(&db.conn(), &name, args.unwrap_or(Value::Null))
+/// `src-tauri/db/src/handle.rs`. `args` is a JSON object with the command's arguments. In online mode,
+/// `online.rs` decides where each one runs. Off the main thread: a change may wait for the server.
+#[tauri::command(async)]
+pub fn call(
+    db: State<Db>,
+    online: State<Online>,
+    name: String,
+    args: Option<Value>,
+) -> Result<Value> {
+    online.call(&db, &name, args.unwrap_or(Value::Null))
+}
+
+// Online mode belongs to each PC: its own commands, not `call`.
+
+#[tauri::command(async)]
+pub fn connection_status(db: State<Db>, online: State<Online>) -> Result<online::Status> {
+    online.status(&db)
+}
+
+#[tauri::command(async)]
+pub fn pair_with_server(
+    online: State<Online>,
+    server_url: String,
+    device_name: String,
+    code: String,
+) -> Result<()> {
+    online.pair(&server_url, &device_name, &code)
+}
+
+/// Back up this PC's data, then replace it with the server's.
+#[tauri::command(async)]
+pub fn go_online(db: State<Db>, online: State<Online>, backups: State<BackupState>) -> Result<()> {
+    online.go_online(&db, || {
+        let mut inner = backups.lock();
+        let made = inner.backups.create(&db.conn())?;
+        inner.auto_error = made.extra_error;
+        Ok(())
+    })
+}
+
+#[tauri::command(async)]
+pub fn go_local(db: State<Db>, online: State<Online>) -> Result<()> {
+    online.go_local(&db)
+}
+
+#[tauri::command(async)]
+pub fn problem_sales(db: State<Db>) -> Result<Vec<outbox::Problem>> {
+    outbox::problems(&db.conn())
+}
+
+#[tauri::command(async)]
+pub fn retry_problem_sale(db: State<Db>, online: State<Online>, id: i64) -> Result<()> {
+    online.retry(&db, id)
 }
 
 /// Backups, one at a time.
@@ -136,9 +186,16 @@ pub fn create_backup(state: State<BackupState>, db: State<Db>) -> Result<Made> {
 pub fn restore_backup(
     state: State<BackupState>,
     db: State<Db>,
+    online: State<Online>,
     name: String,
     in_extra: bool,
 ) -> Result<Made> {
+    // The PC's copy comes from the server: restoring is done there (plan, "Copias de seguridad").
+    if online.is_online() {
+        return Err(Error::Invalid(
+            "En modo En línea, las copias se restauran en el servidor, no en esta PC.".into(),
+        ));
+    }
     state
         .lock()
         .backups
@@ -158,7 +215,7 @@ pub fn pick_backup_folder(app: AppHandle, state: State<BackupState>) -> Result<b
     };
     let dir = picked
         .into_path()
-        .map_err(|e| crate::error::Error::Invalid(e.to_string()))?;
+        .map_err(|e| Error::Invalid(e.to_string()))?;
     state.lock().backups.set_extra_dir(Some(dir))?;
     Ok(true)
 }
@@ -181,7 +238,7 @@ pub fn export_sheets(app: AppHandle, state: State<BackupState>) -> Result<Option
         None => match app.dialog().file().blocking_pick_folder() {
             Some(picked) => picked
                 .into_path()
-                .map_err(|e| crate::error::Error::Invalid(e.to_string()))?,
+                .map_err(|e| Error::Invalid(e.to_string()))?,
             None => return Ok(None),
         },
     };
