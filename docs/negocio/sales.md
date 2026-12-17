@@ -12,7 +12,8 @@
    sales. Not built yet: a sale made offline uses the PC's copy (rule 16), a sale loaded late uses that day's
    price (rule 20), and a preorder picked up uses the price of the day it was paid on the website (rule 24).
    (Owner, 2026-12-16.)
-5. `total = subtotal − discount`. The sale discount is an amount in cents, from 0 up to the subtotal.
+5. `total = subtotal − discount`. The subtotal is the sum of the line totals, each one already less its own
+   discount (rule 9). The sale discount is an amount in cents, from 0 up to the subtotal. (Owner, 2026-12-17.)
 6. Each sale is a whole: the sale, its lines and its stock movements (`reason = 'sale'`) are saved in one
    transaction. The screen gives each sale a unique id (`request_id`). A sale sent again with the same id is
    not saved twice: the app returns the sale already saved, as it is now, voided or not (plan of decision 0009).
@@ -21,12 +22,13 @@
    deleted. After a partial return, see rule 12.
 8. The sales day is the calendar day in local time. The shop never stays open past midnight, and there is no
    cash register closing (cierre de caja).
+9. **Discount per line**, besides the discount on the whole sale. A line discount is in cents, for the whole line
+   and not per unit, from 0 up to quantity × unit price. Merch has no cap. Books and comics are capped at 10 % by
+   law, counting both discounts: see rule 9 in [prices.md](prices.md). It is `sale_items.discount_cents`;
+   `line_total_cents` is already less it.
 
 ## Not built yet
 
-9. **Discount per line**, besides the discount on the whole sale. A line discount is in cents, from 0 up to that
-   line's total. Merch has no cap. Books and comics are capped at 10 % by law, counting both discounts: see
-   rule 9 in [prices.md](prices.md). Today's sale discount doesn't check this yet.
 10. **Two payment methods in one sale, at most.** The two parts add up to the total exactly: the clerk balances
     them with the digital method (card or transfer). Change, if any, is given only in cash and is not part of
     the split. Today a sale has one `payment_method`. (Owner, 2026-12-16.)
@@ -90,10 +92,11 @@ Built on the screen Vender, option "Venta de feria". `sales.sold_at` is when the
 day, never later than when it was loaded) and `created_at` is when it was loaded. The screen sends when the day
 started here in UTC, because the server's clock may be in another time zone.
 
-## Discount on the whole sale (not built yet)
+## Discount on the whole sale (built, except returns: rule 12)
 
 22. The sale discount is spread over the lines by the same percentage: each line's share is
-    `discount × line total ÷ subtotal`. A return gives back the line's price less its share (rule 12), and the
+    `discount × line total ÷ subtotal`. The line total is what is left after the line's own discount (rule 9), so
+    no line goes below 0. (Owner, 2026-12-17.) A return gives back the line's price less its share (rule 12), and the
     shares of book lines count against the book cap ([prices.md](prices.md) rule 9). (Owner, 2026-12-16.)
 23. Each share is rounded down to the cent, and the cents left over go one by one to the largest lines, so the
     shares add up to the discount exactly. Returning part of a line gives back its share per unit, worked out

@@ -135,6 +135,9 @@ export interface SaleItem {
 	title: string;
 	qty: number;
 	unit_price_cents: number;
+	/** Off the whole line. */
+	discount_cents: number;
+	/** Already less `discount_cents`. */
 	line_total_cents: number;
 }
 
@@ -155,11 +158,18 @@ export interface Sale {
 	pending: boolean;
 }
 
+export interface NewSaleItem {
+	product_id: number;
+	qty: number;
+	/** Off the whole line, not per unit (sales rule 9). */
+	discount_cents: number;
+}
+
 /** A sale made at a fair, loaded later from its sheet (sales rules 17 to 21). */
 export interface NewLateSale {
 	/** From `dayStartUtc`: when the fair's day started here, in UTC. */
 	day_start: string;
-	items: { product_id: number; qty: number }[];
+	items: NewSaleItem[];
 	payment_method: Payment;
 	discount_cents: number;
 	note?: string;
@@ -241,7 +251,7 @@ function call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
 }
 
 export interface NewSale {
-	items: { product_id: number; qty: number }[];
+	items: NewSaleItem[];
 	payment_method: Payment;
 	discount_cents: number;
 	note?: string;

@@ -52,6 +52,8 @@ pub fn queue_sale(conn: &Connection, s: NewSale, allow_short: bool) -> Result<Sa
             title: p.title,
             qty: it.qty,
             unit_price_cents: p.price_cents,
+            discount_cents: it.discount_cents,
+            kind: Some(p.kind),
         });
     }
     let sent = SentSale {
@@ -290,7 +292,8 @@ fn as_sale(s: &SentSale) -> Sale {
             title: it.title.clone(),
             qty: it.qty,
             unit_price_cents: it.unit_price_cents,
-            line_total_cents: it.unit_price_cents * it.qty,
+            discount_cents: it.discount_cents,
+            line_total_cents: it.unit_price_cents * it.qty - it.discount_cents,
         })
         .collect();
     let subtotal: i64 = items.iter().map(|i| i.line_total_cents).sum();
@@ -332,7 +335,11 @@ mod tests {
         NewSale {
             items: items
                 .iter()
-                .map(|&(product_id, qty)| NewSaleItem { product_id, qty })
+                .map(|&(product_id, qty)| NewSaleItem {
+                    product_id,
+                    qty,
+                    discount_cents: 0,
+                })
                 .collect(),
             payment_method: Payment::Cash,
             discount_cents: 0,
@@ -398,6 +405,23 @@ mod tests {
         };
         assert!(queue_sale(&conn, s, true).is_err());
         assert_eq!(outbox_rows(&conn), 0);
+    }
+
+    #[test]
+    fn a_queued_sale_keeps_its_line_discount_and_the_cap_on_books() {
+        let conn = open_in_memory().unwrap();
+        let a = create(&conn, &comic("Saga", "1", 1500, 2)).unwrap();
+        let with = |discount_cents| {
+            let mut s = sale(R1, &[(a.id, 1)]);
+            s.items[0].discount_cents = discount_cents;
+            queue_sale(&conn, s, false)
+        };
+        assert!(with(151).is_err());
+        assert_eq!(outbox_rows(&conn), 0);
+        let s = with(150).unwrap();
+        assert_eq!((s.items[0].discount_cents, s.total_cents), (150, 1350));
+        let (_, queued) = next_pending(&conn).unwrap().unwrap();
+        assert_eq!(sales::record_sent(&conn, queued).unwrap().total_cents, 1350);
     }
 
     #[test]

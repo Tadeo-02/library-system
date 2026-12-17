@@ -21,13 +21,14 @@ const SHEETS: [(&str, &str, &str); 4] = [
     ),
     (
         "ventas.csv",
-        "Venta;Fecha;Estado;Pago;Producto;Título;Cantidad;Precio unitario;Total del producto;Descuento de la venta;Total de la venta",
+        "Venta;Fecha;Estado;Pago;Producto;Título;Cantidad;Precio unitario;Descuento del producto;Total del producto;Descuento de la venta;Total de la venta",
         "SELECT s.id, datetime(coalesce(s.sold_at, s.created_at), 'localtime'),
                 CASE s.status WHEN 'voided' THEN 'Anulada' ELSE 'Completada' END,
                 CASE s.payment_method WHEN 'cash' THEN 'Efectivo' WHEN 'card' THEN 'Tarjeta'
                                       WHEN 'transfer' THEN 'Transferencia' ELSE 'Otro' END,
                 i.product_id, i.title, i.qty,
                 printf('%d,%02d', i.unit_price_cents / 100, i.unit_price_cents % 100),
+                printf('%d,%02d', i.discount_cents / 100, i.discount_cents % 100),
                 printf('%d,%02d', i.line_total_cents / 100, i.line_total_cents % 100),
                 printf('%d,%02d', s.discount_cents / 100, s.discount_cents % 100),
                 printf('%d,%02d', s.total_cents / 100, s.total_cents % 100)

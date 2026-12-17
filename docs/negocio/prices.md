@@ -42,10 +42,14 @@ ask the owner before changing these rules.
 
 8. A book's price is the publisher's PVP. It is never rounded. A bulk change on books is for typing in the
    publisher's new prices (e.g. the publisher's own percentage), so rounding is off for `book` and `comic`.
+
+### Built: the 10 % cap
+
 9. A discount on a book line can be 10 % of its PVP at most. A discount on the whole sale counts against the book
    lines too: the book part of a sale never gets more than 10 % off in total. The law allows that 10 % only at
    book fairs and for libraries and non-profit cultural institutions; the app can't know the case, so the clerk
-   is responsible for it.
+   is responsible for it. The cap is checked on each book line: its own discount plus its share of the sale
+   discount (sales rules 22 and 23). It holds at the counter, for fair sales and in the offline queue.
 10. Used, antique and out-of-print books are exempt, but the app can't tell them apart today. Until it can, the
     10 % cap applies to every `book` and `comic`. This doesn't get in the way: used books are loaded as their own
     products, apart from the publisher's (they are bought because the publisher no longer has them), and they
