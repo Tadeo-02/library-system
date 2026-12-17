@@ -12,7 +12,7 @@ web
 
 **Primary: the clerk at the counter.** Shop staff ring up sales while customers wait in line. They have a barcode scanner in one hand and the keyboard in front of them. Each sale needs to be fast, readable at a glance, and impossible to get wrong.
 
-**Secondary: the owner/manager.** Works on the catalog, stock and prices outside of rush moments, often after hours. That includes bulk price changes and the daily sales review. Users and roles are planned but not built yet. For now, everyone uses the same screens.
+**Secondary: the owner/manager.** Works on the catalog, stock and prices outside of rush moments, often after hours. That includes bulk price changes and the daily sales review. There are no users or roles: everyone uses the same screens. The app only locks with one shared password per PC (see `docs/negocio/access.md`).
 
 ## Product Purpose
 
@@ -28,7 +28,7 @@ Built first for one known client shop, not as a general product. It may be gener
 - The barcode scanner works as keyboard input. On the Sale screen, scanning adds the item to the cart.
 - Keyboard-first navigation: `F1` Vender, `F2` Catálogo, `F3` Precios, `F4` Ventas, `F5` Copias, `F6` Historial, `F12` Completar venta.
 - Payment methods are recorded per sale. A discount can be applied per sale.
-- Planned (the "Grow" list in Trailhead): reports, suppliers and purchase orders, users and roles, receipts.
+- Planned (the "Grow" list in Trailhead): reports, suppliers and purchase orders, receipts.
 
 ## Capabilities and Constraints
 

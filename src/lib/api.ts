@@ -256,6 +256,14 @@ export interface ConnectionStatus {
 	others: { name: string; last_sync_at: string | null; stale: boolean }[];
 }
 
+/** The app lock (docs/negocio/access.md): one shared password per PC. */
+export interface LockStatus {
+	has_password: boolean;
+	locked: boolean;
+	/** Seconds before the next try, after 5 wrong ones in a row. */
+	wait_seconds: number;
+}
+
 /** A sale the server couldn't save (sales rule 27). */
 export interface ProblemSale extends Sale {
 	/** Its place in the queue, to send it again. */
@@ -318,7 +326,18 @@ export const api = {
 	goOnline: () => invoke<void>('go_online'),
 	goLocal: () => invoke<void>('go_local'),
 	problemSales: () => invoke<ProblemSale[]>('problem_sales'),
-	retryProblemSale: (id: number) => invoke<void>('retry_problem_sale', { id })
+	retryProblemSale: (id: number) => invoke<void>('retry_problem_sale', { id }),
+	// The app lock. These work while the app is locked; every other command refuses.
+	lockStatus: () => invoke<LockStatus>('lock_status'),
+	/** Returns the recovery code, shown once. */
+	createPassword: (password: string) => invoke<string>('create_password', { password }),
+	unlock: (password: string) => invoke<void>('unlock', { password }),
+	closeSession: () => invoke<void>('close_session'),
+	changePassword: (current: string, newPassword: string) =>
+		invoke<void>('change_password', { current, new: newPassword }),
+	/** Returns the new recovery code: the one typed stops working. */
+	recoverPassword: (code: string, newPassword: string) =>
+		invoke<string>('recover_password', { code, new: newPassword })
 };
 
 /** Online mode: the copy says there isn't enough stock, and the clerk may sell anyway (sales rule 14). */

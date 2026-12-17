@@ -1,6 +1,7 @@
 # 0009 Online database, with sales that work offline
 
-Status: accepted (owner, 2026-12-16). Not built. Replaces 0007 and changes part of 0001.
+Status: accepted (owner, 2026-12-16). Not built. Replaces 0007 and changes part of 0001. Its backups
+point is changed by 0011.
 
 **Context.** The shop has two PCs in the same shop. Both use the same system, and the client wants the data
 reached through the internet. The shop pays its own internet. Connection problems are the shop's matter, but the
@@ -16,7 +17,7 @@ items. Who hosts the database, and what it costs, is not decided yet.
 - Without a connection, a PC can only sell. Each sale is saved on the PC with a unique id and waits in a queue.
   When the connection comes back, the queue goes to the server in order. The server keeps each sale once.
 - Everything else needs the connection: products, prices, stock movements, voiding a sale.
-- Backups: the server keeps its own, and each PC keeps the backups it makes today (PC and pendrive). If the
+- Backups: the server keeps its own, and each PC keeps the backups it makes today (on the PC, see 0011). If the
   server is lost, a new one starts from the newest full copy of a PC, and then both PCs send their queues.
   (Owner, 2026-12-16.)
 

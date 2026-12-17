@@ -2,6 +2,8 @@
 	import { api, localTime, type ConnectionStatus, type ProblemSale } from '#lib/api.ts';
 	import { count, paymentLabels } from '#lib/labels.ts';
 	import { formatCents } from '#lib/money.ts';
+	import { newPasswordError } from '#lib/lock.ts';
+	import { session } from '#lib/session.svelte.ts';
 
 	// Online mode on this PC (decision 0009). Off by default: Local works as always.
 	let status = $state<ConnectionStatus | null>(null);
@@ -68,6 +70,25 @@
 			await api.goLocal();
 			notice = 'Esta PC volvió a modo Local.';
 		});
+
+	// The app lock's password (docs/negocio/access.md, rule 7): needs the current one.
+	let current = $state('');
+	let newPassword = $state('');
+	let again = $state('');
+	// "Cerrar sesión" keeps this page as it is underneath: nothing typed or said here stays for the next person.
+	$effect(() => {
+		if (session.locked) current = newPassword = again = error = notice = '';
+	});
+	const changePassword = (e: SubmitEvent) => {
+		e.preventDefault();
+		return run(async () => {
+			const wrong = newPasswordError(newPassword, again);
+			if (wrong) throw wrong;
+			await api.changePassword(current, newPassword);
+			current = newPassword = again = '';
+			notice = 'Contraseña cambiada.';
+		});
+	};
 
 	const retry = (p: ProblemSale) =>
 		run(async () => {
@@ -227,6 +248,23 @@
 			{/if}
 		{/if}
 	{/if}
+
+	<h2>Contraseña de esta PC</h2>
+	<form class="pair" onsubmit={changePassword}>
+		<label>
+			<span class="label">Contraseña actual</span>
+			<input type="password" bind:value={current} autocomplete="off" />
+		</label>
+		<label>
+			<span class="label">Contraseña nueva</span>
+			<input type="password" bind:value={newPassword} autocomplete="off" />
+		</label>
+		<label>
+			<span class="label">Repetir la nueva</span>
+			<input type="password" bind:value={again} autocomplete="off" />
+		</label>
+		<button disabled={busy || !current || !newPassword}>Cambiar contraseña</button>
+	</form>
 </div>
 
 <style>

@@ -10,7 +10,7 @@
 
 ## Instalar
 
-1. Copiar a la PC el archivo `Library System_…_x64-setup.exe`, por ejemplo con un pendrive.
+1. Copiar a la PC el archivo `Library System_…_x64-setup.exe`.
 2. Abrirlo. Windows puede mostrar "Windows protegió su PC", porque el instalador no está firmado. Si el archivo viene
    de quien mantiene la app, apretar **Más información** y **Ejecutar de todas formas**.
 3. Seguir los pasos. Al final se puede crear el acceso directo en el escritorio.
@@ -18,13 +18,12 @@
 
 ## Pasar los datos de otra PC
 
-1. En la otra PC: **Copias** (`F5`), elegir el pendrive como segunda carpeta y **Hacer copia ahora**.
-2. En esta PC: conectar el pendrive, **Copias** (`F5`) y elegir esa misma carpeta.
-3. Buscar la copia que dice "solo en la segunda carpeta" y apretar **Restaurar**.
+Hace falta la base en internet. Pedir un código a quien mantiene la app, abrir **Conexión**, emparejar esta PC
+y apretar **Pasar a En línea**. La PC baja todos los datos del servidor.
 
-## Configurar las copias
+Mientras no haya servidor, pedir ayuda a quien mantiene la app.
 
-Elegir un pendrive como segunda carpeta en **Copias**. La rutina completa está en [continuidad.md](continuidad.md).
+Las copias se hacen solas. La rutina está en [continuidad.md](continuidad.md).
 
 ## Actualizar
 
@@ -50,5 +49,3 @@ Los datos quedan. Si aparece la opción de borrar los datos de la app, **no marc
   nuevo.
 - **El lector no carga productos:** abrir **Vender** (`F1`) y hacer clic en "Escanear". El lector tiene que mandar
   Enter al final de cada código.
-- **No encuentra el pendrive:** Windows puede darle otra letra (por ejemplo `E:` en vez de `D:`). Elegir la carpeta de
-  nuevo en **Copias**.

@@ -8,6 +8,7 @@
 		type Product,
 		type Sale
 	} from '#lib/api.ts';
+	import { session } from '#lib/session.svelte.ts';
 	import { addToCart, setQty, shortLines, subtotal, type CartLine } from '#lib/cart.ts';
 	import { count, kindLabels, paymentLabels } from '#lib/labels.ts';
 	import { formatCents, parseCents } from '#lib/money.ts';
@@ -117,6 +118,8 @@
 	}
 
 	function onkeydown(e: KeyboardEvent) {
+		// Hidden under the lock screen: the cart waits as it is (access rule 5).
+		if (session.locked) return;
 		if (e.key === 'F12' && cart.length) {
 			e.preventDefault();
 			complete(askShort);
