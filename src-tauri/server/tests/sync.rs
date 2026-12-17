@@ -573,7 +573,7 @@ async fn a_pcs_copy_ends_up_the_same_as_the_server() {
     .await;
     a.ok(
         "adjust_stock",
-        json!({ "product_id": id, "delta": 3, "reason": "purchase", "note": null }),
+        json!({ "product_id": id, "delta": 3, "reason": "purchase", "note": null, "cost_cents": 1000 }),
     )
     .await;
     let s = a
@@ -654,7 +654,7 @@ async fn a_change_sent_again_with_the_same_id_is_made_once() {
     let a = srv.pc("Mostrador").await;
     let id = a.new_product("Saga 1", 1500, 1).await;
     let url = format!("{}/api/adjust_stock", srv.url);
-    let body = json!({ "product_id": id, "delta": 2, "reason": "purchase", "note": null });
+    let body = json!({ "product_id": id, "delta": 2, "reason": "purchase", "note": null, "cost_cents": 1000 });
     for _ in 0..2 {
         let (status, v) = a
             .send(

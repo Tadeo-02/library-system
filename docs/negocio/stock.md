@@ -46,16 +46,20 @@ Decision: [0009](../decisiones/0009-online-database-offline-sales.md).
 11. Its note is `Venta sin conexión: faltaba stock`, and it carries the sale's id. It can't be undone by hand, like
     a sale's movements. Voiding the sale gives the stock back as usual (sales rule 7). (Owner, 2026-12-16.)
 
-## Purchases (not built yet)
+## Purchases (built)
 
-12. A `purchase` carries the cost paid (required, rule 13), besides the note. That is enough for something bought from a private
-    person ("por particular"). A purchase of an item later sold at a fair can be loaded with its real, earlier
+12. A `purchase` carries the cost paid (required, rule 13), besides the note. That is enough for something
+    bought from a private person ("por particular"). A purchase of an item later sold at a fair can be loaded with its real, earlier
     date (sales rule 18). (Owner, 2026-12-16.)
 13. The cost of a purchase stays on the purchase only: it never changes the product's cost (`cost_cents`).
     The clerk types the cost per unit or the total, whichever they have, and the app works out the other. The
     app stores the total, which is always exact; the cost per unit is shown worked out from it. (The owner left
     this to us, 2026-12-16.) The cost is required: a purchase without it is not saved. (Owner, 2026-12-16.) It
-    needs a new column in `stock_movements` (a migration).
+    is `stock_movements.cost_cents`; purchases from before it have none. A cost of $0 is accepted: a clerk who
+    wants to skip it could type $1 anyway. (Owner, 2026-12-17.)
+14. The earlier date of a purchase (sales rule 18) is an optional field, "Fecha real (si se vendió en una
+    feria)". The app can't check that it was for a fair: the field's name is enough. The date may be before the
+    product was created, because the product is often loaded after the fair. (Owner, 2026-12-17.)
 
 ## Counting stock in online mode (built; on once there is a server: PR 5)
 

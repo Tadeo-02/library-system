@@ -882,7 +882,7 @@ mod against_a_server {
             .call(
                 &db,
                 "adjust_stock",
-                json!({ "product_id": id, "delta": 5, "reason": "purchase", "note": null }),
+                json!({ "product_id": id, "delta": 5, "reason": "purchase", "note": null, "cost_cents": 1000 }),
             )
             .unwrap();
         assert_eq!(p["stock_qty"], 5);
@@ -923,7 +923,7 @@ mod against_a_server {
             .call(
                 &db,
                 "adjust_stock",
-                json!({ "product_id": id, "delta": 1, "reason": "purchase", "note": null }),
+                json!({ "product_id": id, "delta": 1, "reason": "purchase", "note": null, "cost_cents": 1000 }),
             )
             .unwrap_err();
         assert_eq!(err.to_string(), OFFLINE);

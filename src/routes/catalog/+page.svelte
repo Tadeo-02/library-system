@@ -8,8 +8,11 @@
 		type ProductFields,
 		type ProductOptions,
 		type StockReason,
-		localTime
+		dayStartUtc,
+		localTime,
+		today
 	} from '#lib/api.ts';
+	import { purchaseTotal, unitCost } from '#lib/cost.ts';
 	import { count, reasonLabel } from '#lib/labels.ts';
 	import { formatCents } from '#lib/money.ts';
 	import { noFilters, seriesLabel, toFilter } from '#lib/product.ts';
@@ -35,6 +38,13 @@
 	let qty = $state('');
 	let reason = $state<StockReason>('purchase');
 	let note = $state('');
+	// A purchase carries what it cost (stock rules 12 and 13), and maybe its real day if it was sold at a fair
+	// (sales rule 18).
+	let costMode = $state<'unit' | 'total'>('unit');
+	let cost = $state('');
+	let purchaseDay = $state('');
+	const costQty = $derived(Math.abs(Math.trunc(Number(qty))));
+	const costTotal = $derived(purchaseTotal(cost, costMode, costQty));
 
 	let latest = 0;
 	async function load() {
@@ -127,13 +137,29 @@
 				return;
 			}
 		}
+		const purchase = reason === 'purchase';
+		if (purchase && costTotal === null) {
+			error = 'Escribir cuánto costó la compra, por unidad o en total.';
+			return;
+		}
+		if (purchase && purchaseDay > today()) {
+			error = 'La fecha de la compra no puede ser un día que todavía no llegó.';
+			return;
+		}
 		// Losses remove stock; adjustments use the sign typed.
 		const delta = reason === 'loss' ? -n : reason === 'adjustment' ? Math.trunc(Number(qty)) : n;
 		try {
-			const p = await api.adjustStock(selected.id, delta, reason, note);
+			const p = await api.adjustStock(
+				selected.id,
+				delta,
+				reason,
+				note,
+				purchase ? (costTotal ?? undefined) : undefined,
+				purchase && purchaseDay ? dayStartUtc(purchaseDay) : undefined
+			);
 			selected = { ...selected, stock_qty: p.stock_qty };
 			movements = await api.stockMovements(selected.id);
-			qty = note = '';
+			qty = note = cost = purchaseDay = '';
 			notice = 'Stock actualizado.';
 			error = '';
 			await load();
@@ -226,6 +252,26 @@
 				<input class="num" bind:value={qty} placeholder="Cant." aria-label="Cantidad" />
 				<input bind:value={note} placeholder="Nota" aria-label="Nota" />
 				<button>Aplicar</button>
+				{#if reason === 'purchase'}
+					<div class="cost">
+						<select bind:value={costMode} aria-label="Cómo se escribe el costo">
+							<option value="unit">Costo por unidad</option>
+							<option value="total">Costo total</option>
+						</select>
+						<input class="num" bind:value={cost} placeholder="$" aria-label="Costo" />
+						<span class="muted">
+							{#if costTotal !== null && costQty > 0}
+								{costMode === 'unit'
+									? `Total ${formatCents(costTotal)}`
+									: `${formatCents(unitCost(costTotal, costQty))} c/u`}
+							{/if}
+						</span>
+						<label class="day">
+							<span class="label">Fecha real (si se vendió en una feria)</span>
+							<input type="date" bind:value={purchaseDay} max={today()} />
+						</label>
+					</div>
+				{/if}
 			</form>
 			<table>
 				<thead>
@@ -237,7 +283,15 @@
 							<td>{localTime(m.created_at, true)}</td>
 							<td>{reasonLabel(m.reason)}{m.sale_id ? ` #${m.sale_id}` : ''}</td>
 							<td class="num">{m.qty_delta > 0 ? '+' : ''}{m.qty_delta}</td>
-							<td>{m.note ?? ''}</td>
+							<td>
+								{m.note ?? ''}
+								{#if m.cost_cents !== null}
+									<span class="muted">
+										{m.note ? '·' : ''} Costo {formatCents(m.cost_cents)}
+										({formatCents(unitCost(m.cost_cents, m.qty_delta))} c/u)
+									</span>
+								{/if}
+							</td>
 						</tr>
 					{:else}
 						<tr><td colspan="4" class="empty">Todavía no hay movimientos de stock.</td></tr>
@@ -297,6 +351,21 @@
 		grid-template-columns: minmax(0, 1fr) 6.5em;
 		gap: 6px;
 		margin-bottom: 8px;
+	}
+	.cost {
+		grid-column: 1 / -1;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px;
+	}
+	.cost input.num {
+		width: 8em;
+	}
+	.cost .day {
+		display: flex;
+		align-items: center;
+		gap: 6px;
 	}
 	.move input.num {
 		width: auto;

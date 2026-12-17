@@ -35,13 +35,15 @@ const SHEETS: [(&str, &str, &str); 4] = [
     ),
     (
         "stock.csv",
-        "Movimiento;Fecha;Producto;Título;Cantidad;Motivo;Venta;Nota",
+        "Movimiento;Fecha;Producto;Título;Cantidad;Motivo;Venta;Nota;Costo total",
         "SELECT m.id, datetime(m.created_at, 'localtime'), m.product_id, p.title, m.qty_delta,
                 CASE m.reason WHEN 'initial' THEN 'Stock inicial' WHEN 'purchase' THEN 'Compra'
                               WHEN 'sale' THEN 'Venta' WHEN 'return' THEN 'Devolución'
                               WHEN 'loss' THEN 'Pérdida' WHEN 'auto_adjustment' THEN 'Ajuste automático'
                               ELSE 'Ajuste' END,
-                m.sale_id, m.note
+                m.sale_id, m.note,
+                CASE WHEN m.cost_cents IS NOT NULL
+                     THEN printf('%d,%02d', m.cost_cents / 100, m.cost_cents % 100) END
            FROM stock_movements m JOIN products p ON p.id = m.product_id ORDER BY m.id",
     ),
     (
@@ -138,7 +140,16 @@ mod tests {
         fs::create_dir_all(&parent).unwrap();
         let conn = open_in_memory().unwrap();
         let p = create(&conn, &comic("+Anima; \"uno\"", "1", 909_050, 3)).unwrap();
-        adjust(&conn, p.id, -1, Reason::Loss, Some("rota".into())).unwrap();
+        adjust(
+            &conn,
+            p.id,
+            -1,
+            Reason::Loss,
+            Some("rota".into()),
+            None,
+            None,
+        )
+        .unwrap();
         conn.execute("UPDATE products SET price_cents = 5", [])
             .unwrap();
 
@@ -147,7 +158,7 @@ mod tests {
         assert!(read("productos.csv").starts_with('\u{feff}'));
         assert!(read("productos.csv").contains(";\"'+Anima; \"\"uno\"\"\";"));
         assert!(read("productos.csv").trim_end().ends_with(";0,05;2"));
-        assert!(read("stock.csv").trim_end().ends_with(";-1;Pérdida;;rota"));
+        assert!(read("stock.csv").trim_end().ends_with(";-1;Pérdida;;rota;"));
         assert!(read("precios.csv").contains(";9090,50;0,05;;"));
         for (file, header, sql) in SHEETS {
             let columns = conn.prepare(sql).unwrap().column_count();
