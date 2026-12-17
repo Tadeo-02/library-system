@@ -96,6 +96,8 @@ pub fn handle(conn: &Connection, name: &str, args: Value) -> Result<Value> {
                 a.delta,
                 a.reason,
                 a.note,
+                a.cost_cents,
+                a.day_start.as_deref(),
             )?)
         }
         "stock_movements" => {
@@ -218,6 +220,12 @@ struct AdjustStock {
     delta: i64,
     reason: stock::Reason,
     note: Option<String>,
+    /// A purchase's total cost (stock rule 13).
+    #[serde(default)]
+    cost_cents: Option<i64>,
+    /// A purchase of something sold at a fair: when its day started here, in UTC (sales rule 18).
+    #[serde(default)]
+    day_start: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -282,7 +290,7 @@ mod tests {
         let p = handle(
             &conn,
             "adjust_stock",
-            json!({ "product_id": id, "delta": 2, "reason": "purchase", "note": null }),
+            json!({ "product_id": id, "delta": 2, "reason": "purchase", "note": null, "cost_cents": 1000 }),
         )
         .unwrap();
         assert_eq!(p["stock_qty"], 5);

@@ -110,6 +110,8 @@ export interface Movement {
 	sale_id: number | null;
 	note: string | null;
 	created_at: string;
+	/** A purchase's total cost. Null for older purchases and other movements. */
+	cost_cents: number | null;
 }
 
 export interface BulkChange {
@@ -296,8 +298,26 @@ export const api = {
 	createProduct: (product: NewProduct) => call<Product>('create_product', { product }),
 	updateProduct: (id: number, product: ProductFields) =>
 		call<Product>('update_product', { id, product }),
-	adjustStock: (productId: number, delta: number, reason: StockReason, note?: string) =>
-		call<Product>('adjust_stock', { product_id: productId, delta, reason, note }),
+	/**
+	 * A purchase needs its total cost (stock rule 13), and may carry when its real day started here, in UTC,
+	 * if it was sold at a fair (sales rule 18). Other reasons take neither.
+	 */
+	adjustStock: (
+		productId: number,
+		delta: number,
+		reason: StockReason,
+		note?: string,
+		costCents?: number,
+		dayStart?: string
+	) =>
+		call<Product>('adjust_stock', {
+			product_id: productId,
+			delta,
+			reason,
+			note,
+			cost_cents: costCents,
+			day_start: dayStart
+		}),
 	stockMovements: (productId: number) =>
 		call<Movement[]>('stock_movements', { product_id: productId }),
 	previewPriceChange: (change: BulkChange) =>

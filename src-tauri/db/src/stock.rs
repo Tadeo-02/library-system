@@ -33,19 +33,44 @@ pub struct Movement {
     pub sale_id: Option<i64>,
     pub note: Option<String>,
     pub created_at: String,
+    /// What a purchase cost, in total (stock rule 13). None for older purchases and other movements.
+    pub cost_cents: Option<i64>,
 }
 
 /// Add or remove stock. Purchases and returns must add, losses must remove,
 /// adjustments go either way. Stock can never drop below zero.
+///
+/// A purchase needs what it cost in total, `cost_cents` (stock rules 12 and 13): it never changes the
+/// product's cost. It may carry the day it was really made, `day_start` (when that day started here, in UTC),
+/// for items sold at a fair (sales rule 18). Other movements take neither.
 pub fn adjust(
     conn: &Connection,
     product_id: i64,
     delta: i64,
     reason: Reason,
     note: Option<String>,
+    cost_cents: Option<i64>,
+    day_start: Option<&str>,
 ) -> Result<Product> {
     if delta == 0 {
         return Err(Error::Invalid("La cantidad no puede ser cero".into()));
+    }
+    if reason == Reason::Purchase {
+        match cost_cents {
+            None => {
+                return Err(Error::Invalid(
+                    "Escribir cuánto costó la compra, por unidad o en total".into(),
+                ));
+            }
+            Some(c) if c < 0 => {
+                return Err(Error::Invalid("El costo no puede ser negativo".into()));
+            }
+            _ => {}
+        }
+    } else if cost_cents.is_some() || day_start.is_some() {
+        return Err(Error::Invalid(
+            "Solo una compra lleva costo y fecha anterior".into(),
+        ));
     }
     match reason {
         Reason::Purchase | Reason::Return if delta < 0 => {
@@ -66,13 +91,20 @@ pub fn adjust(
             -delta
         )));
     }
+    let created_at = match day_start {
+        Some(d) => crate::sales::late_sold_at(&tx, d)?,
+        None => tx.query_row("SELECT datetime('now')", [], |r| r.get(0))?,
+    };
     tx.execute(
-        "INSERT INTO stock_movements (product_id, qty_delta, reason, note) VALUES (?1, ?2, ?3, ?4)",
+        "INSERT INTO stock_movements (product_id, qty_delta, reason, note, cost_cents, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         params![
             product_id,
             delta,
             reason.as_str(),
-            note.filter(|n| !n.trim().is_empty())
+            note.filter(|n| !n.trim().is_empty()),
+            cost_cents,
+            created_at
         ],
     )?;
     tx.commit()?;
@@ -81,7 +113,7 @@ pub fn adjust(
 
 pub fn movements(conn: &Connection, product_id: i64, limit: u32) -> Result<Vec<Movement>> {
     let mut stmt = conn.prepare(
-        "SELECT id, qty_delta, reason, sale_id, note, created_at FROM stock_movements
+        "SELECT id, qty_delta, reason, sale_id, note, created_at, cost_cents FROM stock_movements
           WHERE product_id = ?1 ORDER BY id DESC LIMIT ?2",
     )?;
     let rows = stmt.query_map(params![product_id, limit], |r| {
@@ -92,6 +124,7 @@ pub fn movements(conn: &Connection, product_id: i64, limit: u32) -> Result<Vec<M
             sale_id: r.get(3)?,
             note: r.get(4)?,
             created_at: r.get(5)?,
+            cost_cents: r.get(6)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -184,15 +217,23 @@ mod tests {
         let conn = open_in_memory().unwrap();
         let p = create(&conn, &comic("Saga", "1", 399, 2)).unwrap();
         assert_eq!(
-            adjust(&conn, p.id, 10, Reason::Purchase, None)
+            adjust(&conn, p.id, 10, Reason::Purchase, None, Some(1000), None)
                 .unwrap()
                 .stock_qty,
             12
         );
         assert_eq!(
-            adjust(&conn, p.id, -1, Reason::Loss, Some("damaged".into()))
-                .unwrap()
-                .stock_qty,
+            adjust(
+                &conn,
+                p.id,
+                -1,
+                Reason::Loss,
+                Some("damaged".into()),
+                None,
+                None
+            )
+            .unwrap()
+            .stock_qty,
             11
         );
         let m = movements(&conn, p.id, 10).unwrap();
@@ -204,7 +245,7 @@ mod tests {
     fn undo_adds_the_opposite_movement_once() {
         let conn = open_in_memory().unwrap();
         let p = create(&conn, &comic("Saga", "1", 399, 2)).unwrap();
-        adjust(&conn, p.id, 10, Reason::Purchase, None).unwrap();
+        adjust(&conn, p.id, 10, Reason::Purchase, None, Some(1000), None).unwrap();
         let purchase = history(&conn, 50).unwrap()[0].id;
         assert_eq!(undo(&conn, purchase).unwrap().stock_qty, 2);
         assert!(undo(&conn, purchase).is_err());
@@ -222,9 +263,9 @@ mod tests {
     fn undo_never_leaves_negative_stock_nor_touches_sales() {
         let conn = open_in_memory().unwrap();
         let p = create(&conn, &comic("Saga", "1", 399, 0)).unwrap();
-        adjust(&conn, p.id, 5, Reason::Purchase, None).unwrap();
+        adjust(&conn, p.id, 5, Reason::Purchase, None, Some(1000), None).unwrap();
         let purchase = history(&conn, 50).unwrap()[0].id;
-        adjust(&conn, p.id, -2, Reason::Loss, None).unwrap();
+        adjust(&conn, p.id, -2, Reason::Loss, None, None, None).unwrap();
         assert!(undo(&conn, purchase).is_err());
         assert_eq!(products::get(&conn, p.id).unwrap().stock_qty, 3);
 
@@ -237,16 +278,102 @@ mod tests {
     }
 
     #[test]
+    fn a_purchase_needs_its_cost_and_never_changes_the_products_cost() {
+        let conn = open_in_memory().unwrap();
+        let p = create(&conn, &comic("Saga", "1", 399, 2)).unwrap();
+        let err = adjust(&conn, p.id, 3, Reason::Purchase, None, None, None).unwrap_err();
+        assert!(err.to_string().contains("costó"), "{err}");
+        assert!(adjust(&conn, p.id, 3, Reason::Purchase, None, Some(-1), None).is_err());
+        assert_eq!(products::get(&conn, p.id).unwrap().stock_qty, 2);
+        adjust(
+            &conn,
+            p.id,
+            3,
+            Reason::Purchase,
+            Some("por particular".into()),
+            Some(1500),
+            None,
+        )
+        .unwrap();
+        let m = &movements(&conn, p.id, 10).unwrap()[0];
+        assert_eq!((m.qty_delta, m.cost_cents), (3, Some(1500)));
+        let cost: i64 = conn
+            .query_row(
+                "SELECT cost_cents FROM products WHERE id = ?1",
+                [p.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(cost, 0);
+    }
+
+    #[test]
+    fn only_a_purchase_takes_a_cost_or_an_earlier_date() {
+        let conn = open_in_memory().unwrap();
+        let p = create(&conn, &comic("Saga", "1", 399, 2)).unwrap();
+        for reason in [Reason::Return, Reason::Adjustment] {
+            assert!(adjust(&conn, p.id, 1, reason, None, Some(100), None).is_err());
+            assert!(
+                adjust(
+                    &conn,
+                    p.id,
+                    1,
+                    reason,
+                    None,
+                    None,
+                    Some("2026-12-10 03:00:00")
+                )
+                .is_err()
+            );
+        }
+        assert_eq!(products::get(&conn, p.id).unwrap().stock_qty, 2);
+    }
+
+    #[test]
+    fn a_purchase_for_a_fair_carries_its_real_day() {
+        let conn = open_in_memory().unwrap();
+        let p = create(&conn, &comic("Saga", "1", 399, 0)).unwrap();
+        adjust(
+            &conn,
+            p.id,
+            2,
+            Reason::Purchase,
+            None,
+            Some(800),
+            Some("2026-12-10 03:00:00"),
+        )
+        .unwrap();
+        let m = &movements(&conn, p.id, 10).unwrap()[0];
+        assert_eq!(m.created_at, "2026-12-10 15:00:00");
+        let future: String = conn
+            .query_row("SELECT datetime('now', '+1 hours')", [], |r| r.get(0))
+            .unwrap();
+        assert!(
+            adjust(
+                &conn,
+                p.id,
+                1,
+                Reason::Purchase,
+                None,
+                Some(800),
+                Some(&future)
+            )
+            .is_err()
+        );
+        assert_eq!(products::get(&conn, p.id).unwrap().stock_qty, 2);
+    }
+
+    #[test]
     fn refuses_wrong_sign_zero_and_negative_stock() {
         let conn = open_in_memory().unwrap();
         let p = create(&conn, &comic("Saga", "1", 399, 2)).unwrap();
-        assert!(adjust(&conn, p.id, 0, Reason::Adjustment, None).is_err());
-        assert!(adjust(&conn, p.id, -1, Reason::Purchase, None).is_err());
-        assert!(adjust(&conn, p.id, 1, Reason::Loss, None).is_err());
-        assert!(adjust(&conn, p.id, -3, Reason::Adjustment, None).is_err());
+        assert!(adjust(&conn, p.id, 0, Reason::Adjustment, None, None, None).is_err());
+        assert!(adjust(&conn, p.id, -1, Reason::Purchase, None, Some(1000), None).is_err());
+        assert!(adjust(&conn, p.id, 1, Reason::Loss, None, None, None).is_err());
+        assert!(adjust(&conn, p.id, -3, Reason::Adjustment, None, None, None).is_err());
         assert_eq!(products::get(&conn, p.id).unwrap().stock_qty, 2);
         assert!(matches!(
-            adjust(&conn, 999, 1, Reason::Purchase, None),
+            adjust(&conn, 999, 1, Reason::Purchase, None, Some(1000), None),
             Err(Error::NotFound)
         ));
     }

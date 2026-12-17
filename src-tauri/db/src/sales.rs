@@ -385,11 +385,11 @@ pub struct LateSale {
 /// Note of the movement that adds the stock a fair sale found missing (sales rule 21).
 pub const LATE_SHORT_NOTE: &str = "Venta cargada tarde: faltaba stock";
 
-/// When a fair sale counts: noon of its day, so the local day is right whatever the time zone; never later
+/// When a fair sale, or a purchase of what was sold there, counts: noon of its day, so the local day is right whatever the time zone; never later
 /// than now. Refuses a bad date or a day that hasn't started yet (rule 21).
-fn late_sold_at(conn: &Connection, day_start: &str) -> Result<String> {
+pub(crate) fn late_sold_at(conn: &Connection, day_start: &str) -> Result<String> {
     if !is_datetime(day_start) {
-        return Err(Error::Invalid("La fecha de la venta no es válida".into()));
+        return Err(Error::Invalid("La fecha no es válida".into()));
     }
     let (future, sold_at): (bool, String) = conn.query_row(
         "SELECT ?1 > datetime('now'), min(datetime(?1, '+12 hours'), datetime('now'))",
@@ -398,7 +398,7 @@ fn late_sold_at(conn: &Connection, day_start: &str) -> Result<String> {
     )?;
     if future {
         return Err(Error::Invalid(
-            "La fecha de la venta no puede ser un día que todavía no llegó".into(),
+            "La fecha no puede ser un día que todavía no llegó".into(),
         ));
     }
     Ok(sold_at)
