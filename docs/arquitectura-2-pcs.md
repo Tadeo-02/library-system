@@ -85,6 +85,30 @@ Hecho en la PR 3: `library-server` (`src-tauri/server/`). Usa las mismas funcion
 Dónde se aloja y qué base usa el servidor está sin decidir (ver [preguntas abiertas](negocio/open-questions.md)).
 Lo más simple es SQLite también en el servidor, así el código es el mismo.
 
+### En la PC (PR 4)
+
+Hecho en la PR 4: `src-tauri/src/online.rs`, `db/src/outbox.rs` (la cola) y `db/src/mirror.rs` (la copia).
+
+- El modo, el servidor y el token viven en `online.json`, junto a la base, y no en la base: restaurar una copia no
+  cambia el modo. Las tablas `local_outbox` y `local_sync` son de cada PC y nunca viajan.
+- **Emparejar** deja la PC en modo Local. **Pasar a En línea** hace una copia de seguridad y reemplaza los datos
+  de la PC por los del servidor. Si algo falla, la PC queda en Local como estaba.
+- **Volver a modo Local** solo se puede con la cola vacía, así ninguna venta queda sin enviar. La copia pasa a
+  ser los datos propios de la PC.
+- La PC sincroniza cada 5 segundos, y enseguida después de una venta. Nunca espera a internet con la base
+  bloqueada: buscar y vender no se frenan.
+- Si los cambios bajados no entran en la copia (por ejemplo, dos productos que se cambiaron el código entre sí),
+  la PC baja todo de cero.
+- Si el servidor es otro (`epoch` distinto), la PC vuelve a mandar sus ventas confirmadas de los últimos 30 días
+  y baja todo de cero.
+- Si bajar todo falla, la PC espera un minuto antes de probar de nuevo, así no frena el mostrador.
+- **Un cambio nunca se hace dos veces.** Cada cambio que no es una venta lleva un identificador propio
+  (`x-request-id`). El servidor guarda su respuesta 7 días: si el mismo cambio llega otra vez, devuelve esa
+  respuesta y no lo repite. Si la respuesta se pierde, la PC lo reintenta sola hasta 3 veces, con 15 segundos de
+  espera cada una. Si igual no hay respuesta, avisa: "Se cortó la conexión y no se sabe si el cambio llegó al
+  servidor. Cuando vuelva internet, revisarlo antes de hacerlo de nuevo." Es el único caso en que la regla 15 de
+  ventas ("sin conexión no se guarda nada") no se puede asegurar: el cambio salió de la PC antes del corte.
+
 ### Qué ve cada PC
 
 - Un aviso chico arriba: "Sin conexión · 3 ventas por enviar". Vender nunca se frena.
@@ -138,5 +162,5 @@ escrituras pasan por las funciones de `db/`, y el servidor las hace de a una (ve
 | 1. Punto de entrada único  | `handle(nombre, datos)`, `api.ts` pasa por ahí, `sales.request_id`. Todo funciona igual.      | Mediano |
 | 2. `db/` como crate aparte | Las reglas en un crate que después usa el servidor. Sin cambios de comportamiento.            | Chico   |
 | 3. Servidor                | Endpoints, emparejar, tokens, versión, número de cambio, ajuste automático. Con tests. Hecho. | Grande  |
-| 4. Modo En línea en la PC  | Ajuste de modo, `outbox`, sincronizar, pantalla Conexión, avisos. Apagado por defecto.        | Grande  |
+| 4. Modo En línea en la PC  | Ajuste de modo, `outbox`, sincronizar, pantalla Conexión, avisos. Apagado por defecto. Hecho. | Grande  |
 | 5. Prender                 | Elegir dónde alojar, HTTPS, guía de instalación, prueba en el local. Cuando haya servidor.    | Mediano |

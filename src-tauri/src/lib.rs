@@ -4,6 +4,7 @@ mod commands;
 pub use library_db as db;
 use library_db::error;
 mod export;
+mod online;
 
 use std::sync::Mutex;
 use tauri::Manager;
@@ -25,11 +26,19 @@ pub fn run() {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             let file = dir.join("library.db");
-            let backups = commands::BackupState::new(dir);
+            let backups = commands::BackupState::new(dir.clone());
             backups.run_before_upgrade();
             let conn = db::open(&file)?;
             app.manage(commands::Db(Mutex::new(conn)));
             app.manage(backups);
+            app.manage(online::Online::new(dir));
+            // Online mode: send the queue and download changes. Does nothing in Local mode.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                handle
+                    .state::<online::Online>()
+                    .run(&handle.state::<commands::Db>());
+            });
             // In the background, so a slow disk or USB drive doesn't delay the window.
             let handle = app.handle().clone();
             std::thread::spawn(move || {
@@ -39,6 +48,12 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::call,
+            commands::connection_status,
+            commands::pair_with_server,
+            commands::go_online,
+            commands::go_local,
+            commands::problem_sales,
+            commands::retry_problem_sale,
             commands::backup_status,
             commands::create_backup,
             commands::restore_backup,

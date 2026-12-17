@@ -149,6 +149,8 @@ export interface Sale {
 	/** When it was saved. Later than `sold_at` for a sale made offline. */
 	created_at: string;
 	items: SaleItem[];
+	/** Online mode: still in this PC's queue ("Por enviar"). It has no number yet: `id` is 0. */
+	pending: boolean;
 }
 
 /** One bulk price change. */
@@ -234,6 +236,33 @@ export interface NewSale {
 	request_id: string;
 }
 
+/** Online mode on this PC (decision 0009). */
+export interface ConnectionStatus {
+	online: boolean;
+	paired: boolean;
+	server_url: string | null;
+	device_name: string | null;
+	/** The last talk with the server worked. */
+	connected: boolean;
+	/** UTC. */
+	last_sync_at: string | null;
+	/** Sales waiting to be sent. */
+	pending: number;
+	/** Sales the server couldn't save, set aside. */
+	problems: number;
+	error: string | null;
+	update_needed: boolean;
+	/** The other PCs. `stale`: no sync for 10 minutes or more (stock rule 14). */
+	others: { name: string; last_sync_at: string | null; stale: boolean }[];
+}
+
+/** A sale the server couldn't save (sales rule 27). */
+export interface ProblemSale extends Sale {
+	/** Its place in the queue, to send it again. */
+	queue_id: number;
+	problem: string;
+}
+
 export const api = {
 	appInfo: () => call<AppInfo>('app_info'),
 	searchProducts: (query: string, filter?: Filter) =>
@@ -256,7 +285,9 @@ export const api = {
 		call<PreviewLine[]>('preview_price_change', { change }),
 	applyPriceChange: (change: BulkChange) =>
 		call<{ batch_id: number; changed: number }>('apply_price_change', { change }),
-	createSale: (sale: NewSale) => call<Sale>('create_sale', { sale }),
+	/** `allowShort`: online mode, the clerk confirmed a sale the copy says has no stock (sales rule 14). */
+	createSale: (sale: NewSale, allowShort = false) =>
+		call<Sale>('create_sale', { sale, allow_short: allowShort }),
 	voidSale: (id: number) => call<Sale>('void_sale', { id }),
 	salesForDay: (day: string) => call<Sale[]>('sales_for_day', { day }),
 	recentSales: () => call<Sale[]>('recent_sales'),
@@ -278,8 +309,24 @@ export const api = {
 	pickBackupFolder: () => invoke<boolean>('pick_backup_folder'),
 	clearBackupFolder: () => invoke<void>('clear_backup_folder'),
 	/** The folder with the new spreadsheets. Null when the folder dialog is closed. */
-	exportSheets: () => invoke<string | null>('export_sheets')
+	exportSheets: () => invoke<string | null>('export_sheets'),
+	// Online mode belongs to each PC too.
+	connectionStatus: () => invoke<ConnectionStatus>('connection_status'),
+	pairWithServer: (serverUrl: string, deviceName: string, code: string) =>
+		invoke<void>('pair_with_server', { serverUrl, deviceName, code }),
+	/** Backs up this PC's data, then replaces it with the server's. */
+	goOnline: () => invoke<void>('go_online'),
+	goLocal: () => invoke<void>('go_local'),
+	problemSales: () => invoke<ProblemSale[]>('problem_sales'),
+	retryProblemSale: (id: number) => invoke<void>('retry_problem_sale', { id })
 };
+
+/** Online mode: the copy says there isn't enough stock, and the clerk may sell anyway (sales rule 14). */
+export const SHORT_STOCK = 'El sistema dice que no hay stock. ¿Vender igual?';
+
+export function isShortStockError(error: unknown): boolean {
+	return String(error) === SHORT_STOCK;
+}
 
 /** A new random id (UUID v4) for a sale, so a sale sent twice is saved once. */
 export function newRequestId(): string {

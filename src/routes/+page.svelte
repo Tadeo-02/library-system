@@ -1,5 +1,13 @@
 <script lang="ts">
-	import { api, newRequestId, type Payment, type Product, type Sale } from '#lib/api.ts';
+	import {
+		api,
+		isShortStockError,
+		newRequestId,
+		SHORT_STOCK,
+		type Payment,
+		type Product,
+		type Sale
+	} from '#lib/api.ts';
 	import { addToCart, setQty, shortLines, subtotal, type CartLine } from '#lib/cart.ts';
 	import { count, kindLabels, paymentLabels } from '#lib/labels.ts';
 	import { formatCents, parseCents } from '#lib/money.ts';
@@ -16,6 +24,14 @@
 	let lastSale = $state<Sale | null>(null);
 	let last = $state<Product | null>(null);
 	let scanBox: HTMLInputElement;
+	// Online mode: stock shown is the PC's copy less its queue, and a sale may take more than that once the
+	// clerk confirms (sales rule 14). Local mode never sells past the stock (rule 3).
+	let online = $state(false);
+	let askShort = $state(false);
+	api
+		.connectionStatus()
+		.then((s) => (online = s.online))
+		.catch(() => {});
 
 	const methods = Object.entries(paymentLabels) as [Payment, string][];
 
@@ -28,6 +44,11 @@
 	const requestId = $derived.by(() => {
 		void JSON.stringify([cart, discount, payment]);
 		return newRequestId();
+	});
+	// A change to the sale is a new sale: the question goes away.
+	$effect(() => {
+		void JSON.stringify([cart, discount, payment]);
+		askShort = false;
 	});
 
 	function add(p: Product) {
@@ -67,33 +88,41 @@
 		}
 	}
 
-	async function complete() {
+	async function complete(allowShort = false) {
 		error = '';
+		askShort = false;
 		if (discountCents === null) {
 			error = 'El descuento no es un monto válido';
 			return;
 		}
 		try {
-			lastSale = await api.createSale({
-				items: cart.map((l) => ({ product_id: l.product.id, qty: l.qty })),
-				payment_method: payment,
-				discount_cents: discountCents,
-				request_id: requestId
-			});
+			lastSale = await api.createSale(
+				{
+					items: cart.map((l) => ({ product_id: l.product.id, qty: l.qty })),
+					payment_method: payment,
+					discount_cents: discountCents,
+					request_id: requestId
+				},
+				allowShort
+			);
 			cart = [];
 			last = null;
 			discount = '';
 			payment = 'cash';
 			scanBox.focus();
 		} catch (err) {
-			error = String(err);
+			if (isShortStockError(err)) askShort = true;
+			else error = String(err);
 		}
 	}
 
 	function onkeydown(e: KeyboardEvent) {
 		if (e.key === 'F12' && cart.length) {
 			e.preventDefault();
-			complete();
+			complete(askShort);
+		} else if (e.key === 'Escape' && askShort) {
+			askShort = false;
+			scanBox.focus();
 		}
 	}
 </script>
@@ -119,11 +148,21 @@
 		</form>
 
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
+		{#if askShort}
+			<p class="error ask" role="alert">
+				{SHORT_STOCK}
+				<button class="danger small" onclick={() => complete(true)}>
+					Sí, vender igual <kbd>F12</kbd>
+				</button>
+				<button class="secondary small" onclick={() => (askShort = false)}>
+					No <kbd>Esc</kbd>
+				</button>
+			</p>
+		{/if}
 		{#if lastSale}
 			<p class="ok" role="status">
-				Venta #{lastSale.id} guardada: {formatCents(lastSale.total_cents)} ({paymentLabels[
-					lastSale.payment_method
-				]}).
+				{lastSale.pending ? 'Venta guardada, por enviar' : `Venta #${lastSale.id} guardada`}:
+				{formatCents(lastSale.total_cents)} ({paymentLabels[lastSale.payment_method]}).
 			</p>
 		{/if}
 
@@ -229,8 +268,10 @@
 		</table>
 		{#if short.length}
 			<p class="warn short">
-				No alcanza el stock de {short.map((l) => l.product.title).join(', ')}. Bajar la cantidad
-				para completar la venta.
+				No alcanza el stock de {short.map((l) => l.product.title).join(', ')}.
+				{online
+					? 'Si el producto está en la mano, se puede vender igual.'
+					: 'Bajar la cantidad para completar la venta.'}
 			</p>
 		{/if}
 	</section>
@@ -259,7 +300,11 @@
 		<div class="total">
 			<span class="label">Total a cobrar</span>
 			<output class="big">{formatCents(Math.max(total, 0))}</output>
-			<button class="primary charge" disabled={!cart.length || short.length > 0} onclick={complete}>
+			<button
+				class="primary charge"
+				disabled={!cart.length || (short.length > 0 && !online)}
+				onclick={() => complete()}
+			>
 				Completar venta <kbd>F12</kbd>
 			</button>
 		</div>
@@ -375,6 +420,9 @@
 	}
 	.short {
 		margin: 10px 0 0;
+	}
+	.ask button {
+		margin-left: 8px;
 	}
 	.pay {
 		border-left: 2px solid var(--ink);

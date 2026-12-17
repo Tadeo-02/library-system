@@ -34,7 +34,7 @@ the app still follows 0008.
 9. When the customer picks up the copy, the clerk sells it in the app at the price of the day the customer paid
    on the website ([sales.md](sales.md) rules 24 and 25).
 
-## Online mode (not built yet)
+## Online mode (built; on once there is a server: PR 5)
 
 Decision: [0009](../decisiones/0009-online-database-offline-sales.md).
 
@@ -57,7 +57,7 @@ Decision: [0009](../decisiones/0009-online-database-offline-sales.md).
     this to us, 2026-12-16.) The cost is required: a purchase without it is not saved. (Owner, 2026-12-16.) It
     needs a new column in `stock_movements` (a migration).
 
-## Counting stock in online mode (not built yet)
+## Counting stock in online mode (built; on once there is a server: PR 5)
 
 14. The server knows when each PC last synced. Before a stock change by hand, if another PC hasn't synced in the
     last 10 minutes, the app warns that it may have sales not sent yet, so a count made now can end up off by

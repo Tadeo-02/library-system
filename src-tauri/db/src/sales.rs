@@ -14,7 +14,7 @@ pub enum Payment {
 }
 
 impl Payment {
-    fn as_str(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
             Payment::Cash => "cash",
             Payment::Card => "card",
@@ -66,6 +66,8 @@ pub struct Sale {
     /// When it was saved here. Later than `sold_at` for a sale made offline.
     pub created_at: String,
     pub items: Vec<SaleItem>,
+    /// Still in this PC's queue, not on the server yet ("Por enviar"). It has no number: `id` is 0.
+    pub pending: bool,
 }
 
 /// Longest `request_id` accepted. A UUID is 36 characters.
@@ -152,7 +154,7 @@ pub fn create(conn: &Connection, s: NewSale) -> Result<Sale> {
 }
 
 /// One line of a sale made on a PC in online mode, with the title and price the PC had then.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SentSaleItem {
     pub product_id: i64,
     pub title: String,
@@ -161,7 +163,7 @@ pub struct SentSaleItem {
 }
 
 /// A sale a PC in online mode made from its own copy, and sends from its queue when it has a connection.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SentSale {
     pub request_id: String,
     /// When the PC made the sale, by its clock, in UTC (`YYYY-MM-DD HH:MM:SS`).
@@ -404,6 +406,7 @@ pub fn get(conn: &Connection, id: i64) -> Result<Sale> {
                     sold_at: r.get(7)?,
                     created_at: r.get(8)?,
                     items: vec![],
+                    pending: false,
                 })
             },
         )

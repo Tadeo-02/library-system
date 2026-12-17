@@ -6,10 +6,11 @@
 
 use rusqlite::Connection;
 use rusqlite::types::ValueRef;
-use serde::Serialize;
 use serde_json::{Map, Value};
 
-use library_db::error::{Error, Result};
+use library_db::error::Result;
+use library_db::mirror::quote;
+pub use library_db::mirror::{Change, Page, Table, synced_tables};
 
 /// The server's own tables. They are not part of the shop's data, so PCs never get them.
 const SCHEMA: &str = "
@@ -34,62 +35,14 @@ CREATE TABLE IF NOT EXISTS server_pairing_codes (
     code_hash  TEXT PRIMARY KEY,
     expires_at TEXT NOT NULL
 );
+-- Answers to changes sent with an `x-request-id`: the same id again gets the same answer, and the change is
+-- not made twice (a PC that lost the answer sends it again). Kept 7 days.
+CREATE TABLE IF NOT EXISTS server_requests (
+    id         TEXT PRIMARY KEY,
+    response   TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 ";
-
-/// A table PCs copy.
-pub struct Table {
-    pub name: String,
-    /// A product's list (`product_tags`, `product_contributors`): rows without a rowid, keyed by
-    /// `product_id`. A change sends the product's whole list.
-    pub by_product: bool,
-}
-
-impl Table {
-    /// The column a change is logged by.
-    fn key(&self) -> &'static str {
-        if self.by_product {
-            "product_id"
-        } else {
-            "rowid"
-        }
-    }
-}
-
-/// Tables PCs copy: all of the shop's tables. `app_state` only holds a value for the length of one
-/// transaction (`prices.rs`), so it isn't data.
-pub fn synced_tables(conn: &Connection) -> Result<Vec<Table>> {
-    let mut stmt = conn.prepare(
-        "SELECT name, sql LIKE '%WITHOUT ROWID%',
-                EXISTS (SELECT 1 FROM pragma_table_info(s.name) WHERE name = 'product_id')
-           FROM sqlite_schema s
-          WHERE type = 'table'
-            AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'
-            AND name NOT LIKE 'server\\_%' ESCAPE '\\'
-            AND name <> 'app_state'
-          ORDER BY name",
-    )?;
-    let rows = stmt.query_map([], |r| {
-        Ok((
-            r.get::<_, String>(0)?,
-            r.get::<_, bool>(1)?,
-            r.get::<_, bool>(2)?,
-        ))
-    })?;
-    let mut tables = Vec::new();
-    for row in rows {
-        let (name, without_rowid, has_product) = row?;
-        if without_rowid && !has_product {
-            return Err(Error::Invalid(format!(
-                "La tabla {name} no tiene rowid ni product_id: el servidor no sabe mandar sus cambios"
-            )));
-        }
-        tables.push(Table {
-            name,
-            by_product: without_rowid,
-        });
-    }
-    Ok(tables)
-}
 
 /// Create the server's tables and the change triggers. Safe to run on every start.
 ///
@@ -101,12 +54,21 @@ pub fn setup(conn: &Connection) -> Result<()> {
     for table in synced_tables(&tx)? {
         let t = &table.name;
         let key = table.key();
-        let insert = format!("server_log_{t}_insert");
-        let has_triggers: bool = tx
-            .prepare("SELECT 1 FROM sqlite_schema WHERE type = 'trigger' AND name = ?1")?
-            .exists([&insert])?;
-        if has_triggers {
+        let names: Vec<String> = ["insert", "update", "delete"]
+            .iter()
+            .map(|e| format!("server_log_{t}_{e}"))
+            .collect();
+        let present: i64 = tx.query_row(
+            "SELECT count(*) FROM sqlite_schema WHERE type = 'trigger' AND name IN (?1, ?2, ?3)",
+            rusqlite::params![names[0], names[1], names[2]],
+            |r| r.get(0),
+        )?;
+        if present == 3 {
             continue;
+        }
+        // Some or none: start the table over.
+        for name in &names {
+            tx.execute_batch(&format!("DROP TRIGGER IF EXISTS {}", quote(name)))?;
         }
         let q = quote(t);
         let lit = t.replace('\'', "''");
@@ -149,30 +111,6 @@ pub fn epoch(conn: &Connection) -> Result<String> {
         [],
         |r| r.get(0),
     )?)
-}
-
-#[derive(Debug, Serialize)]
-pub struct Change {
-    /// The change number. Ask for the next ones with `since` = the page's `next`.
-    pub seq: i64,
-    pub table: String,
-    /// The row's rowid. For a product's list, the product's id.
-    pub key: i64,
-    /// The row as it is now, by column name. `null`: the row was deleted, or the table is a product's list.
-    pub row: Option<Map<String, Value>>,
-    /// Only for a product's list: every row it has now, maybe none. They replace the PC's rows.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub rows: Option<Vec<Map<String, Value>>>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct Page {
-    pub epoch: String,
-    pub changes: Vec<Change>,
-    /// The highest change number in this page: send it as `since` next time.
-    pub next: i64,
-    /// More changes wait after this page.
-    pub more: bool,
 }
 
 /// Changes after number `since`, oldest first, at most `limit`.
@@ -250,8 +188,4 @@ fn rows(conn: &Connection, table: &Table, key: i64) -> Result<Vec<Map<String, Va
         Ok(map)
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
-}
-
-fn quote(name: &str) -> String {
-    format!("\"{}\"", name.replace('"', "\"\""))
 }
