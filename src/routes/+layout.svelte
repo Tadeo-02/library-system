@@ -29,10 +29,17 @@
 		})
 		.catch(() => (lock = { has_password: true, locked: true, wait_seconds: 0 }));
 
+	// The version of the app on this PC, in the top left corner.
+	let version = $state('');
+
 	function unlocked() {
 		lock = { has_password: true, locked: false, wait_seconds: 0 };
 		opened = true;
 		refresh();
+		api
+			.appInfo()
+			.then((i) => (version = i.version))
+			.catch(() => {});
 	}
 
 	async function closeSession() {
@@ -106,7 +113,10 @@
 {#if opened}
 	<div class="app" hidden={locked} inert={locked}>
 		<nav>
-			<strong>Library System</strong>
+			<strong>
+				Library System
+				{#if version}<span class="version">v{version}</span>{/if}
+			</strong>
 			{#each tabs as t (t.path)}
 				<a href={resolve(t.path)} aria-current={page.url.pathname === t.path ? 'page' : undefined}>
 					{t.label} <kbd>{t.key}</kbd>
@@ -147,9 +157,17 @@
 	}
 	nav strong {
 		font-size: 18px;
+		line-height: 1.1;
 		display: flex;
-		align-items: center;
+		flex-direction: column;
+		justify-content: center;
 		padding: 0 20px;
+	}
+	.version {
+		font: 12px/1.1 system-ui;
+		text-transform: none;
+		letter-spacing: 0;
+		color: #c4c4c4;
 	}
 	nav a {
 		font-size: 16px;
