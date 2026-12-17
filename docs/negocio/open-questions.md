@@ -20,6 +20,11 @@ Questions 4–17 (Windows version, invoicing, merch). That file stays until they
   Ideas, depending on the answer: a `%` box only, a `%` / `$` switch next to the box, or buttons with the usual
   percentages.
 
+- **Is the payment method "Otro" needed?** The owner would remove it (2026-12-17): it doesn't say how the sale was
+  paid. To ask the shop: do they take anything besides cash, card and transfer (Mercado Pago with QR, a gift
+  voucher, a credit note)? If not, it leaves the screen and stays in the database for old sales. If so, a button
+  with that name replaces it.
+
 - **Who hosts the online database, and what it costs per month.** Not talked about with the client yet. Needed
   before online mode is turned on (decision 0009).
 - **Invoicing preorders** (decision 0010): the owner thinks the invoice is made when the customer pays on the

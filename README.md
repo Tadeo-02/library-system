@@ -114,7 +114,7 @@ makes one at any time, restores one, and can copy each new backup to a second fo
   change that number; `npm run update` follows it too.
 - The app also makes one before a new version changes the database.
 - Restoring only takes backups made by this app, and backs up the current data first. Backups from older versions of the app are brought up to date.
-- Exportar planillas writes products, sales, stock and prices as CSV files for a spreadsheet.
+- Exportar planillas writes products, sales, returns, stock and prices as CSV files for a spreadsheet.
 - [docs/continuidad.md](docs/continuidad.md) (in Spanish, for the shop) has the daily routine and what to do if the PC
   breaks.
 - To move to another computer, pick the USB folder there: its backups show up in the list.

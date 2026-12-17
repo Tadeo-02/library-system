@@ -85,9 +85,13 @@ pub struct NewSale {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct SaleItem {
+    /// The line's own number, to return it. 0 while the sale is in the queue.
+    pub id: i64,
     pub product_id: i64,
     pub title: String,
     pub qty: i64,
+    /// Units that came back (rule 12).
+    pub returned_qty: i64,
     pub unit_price_cents: i64,
     /// The line's own discount (rule 9).
     pub discount_cents: i64,
@@ -105,6 +109,8 @@ pub struct Sale {
     pub subtotal_cents: i64,
     pub discount_cents: i64,
     pub total_cents: i64,
+    /// Money given back in returns (rule 12). `total_cents` doesn't change.
+    pub returned_cents: i64,
     pub note: Option<String>,
     /// When the sale really happened. It counts on this day (rule 8, and rule 26 for offline sales).
     pub sold_at: String,
@@ -165,7 +171,7 @@ fn check_money(lines: &[Line], sale_discount: i64) -> Result<i64> {
 
 /// Each line's part of the sale discount (rules 22 and 23): in proportion to its total, rounded down to the
 /// cent. The cents left over go one by one to the largest lines. `discount` is at most the sum of `totals`.
-fn shares(discount: i64, totals: &[i64]) -> Vec<i64> {
+pub(crate) fn shares(discount: i64, totals: &[i64]) -> Vec<i64> {
     let subtotal: i128 = totals.iter().map(|&t| i128::from(t)).sum();
     if subtotal == 0 {
         return vec![0; totals.len()];
@@ -695,7 +701,7 @@ pub fn create_late(conn: &Connection, s: LateSale) -> Result<Sale> {
     get(conn, sale_id)
 }
 
-/// Cancel a sale and put its items back in stock.
+/// Cancel a sale and put back in stock what is still out: what was returned before came back already (rule 12).
 pub fn void(conn: &Connection, id: i64) -> Result<Sale> {
     let tx = conn.unchecked_transaction()?;
     let status: Option<String> = tx
@@ -706,12 +712,21 @@ pub fn void(conn: &Connection, id: i64) -> Result<Sale> {
         Some("voided") => return Err(Error::Invalid("La venta ya está anulada".into())),
         _ => {}
     }
-    tx.execute("UPDATE sales SET status = 'voided' WHERE id = ?1", [id])?;
-    tx.execute(
+    let given_back = tx.execute(
         "INSERT INTO stock_movements (product_id, qty_delta, reason, sale_id, note)
-         SELECT product_id, qty, 'return', sale_id, 'venta anulada' FROM sale_items WHERE sale_id = ?1",
+         SELECT product_id, left_qty, 'return', sale_id, 'venta anulada'
+           FROM (SELECT i.*, i.qty - coalesce((SELECT sum(r.qty) FROM sale_return_items r
+                                                WHERE r.sale_item_id = i.id), 0) AS left_qty
+                   FROM sale_items i WHERE i.sale_id = ?1)
+          WHERE left_qty > 0 ORDER BY id",
         [id],
     )?;
+    if given_back == 0 {
+        return Err(Error::Invalid(
+            "La venta ya se devolvió completa: no queda nada por anular".into(),
+        ));
+    }
+    tx.execute("UPDATE sales SET status = 'voided' WHERE id = ?1", [id])?;
     tx.commit()?;
     get(conn, id)
 }
@@ -721,7 +736,8 @@ pub fn get(conn: &Connection, id: i64) -> Result<Sale> {
     let mut sale = conn
         .query_row(
             "SELECT id, status, payment_method, subtotal_cents, discount_cents, total_cents, note,
-                    coalesce(sold_at, created_at), created_at, second_payment_method, second_payment_cents
+                    coalesce(sold_at, created_at), created_at, second_payment_method, second_payment_cents,
+                    coalesce((SELECT sum(total_cents) FROM sale_returns WHERE sale_id = sales.id), 0)
                FROM sales WHERE id = ?1",
             [id],
             |r| {
@@ -734,6 +750,7 @@ pub fn get(conn: &Connection, id: i64) -> Result<Sale> {
                     subtotal_cents: r.get(3)?,
                     discount_cents: r.get(4)?,
                     total_cents: r.get(5)?,
+                    returned_cents: r.get(11)?,
                     note: r.get(6)?,
                     sold_at: r.get(7)?,
                     created_at: r.get(8)?,
@@ -749,7 +766,8 @@ pub fn get(conn: &Connection, id: i64) -> Result<Sale> {
         sale.second_payment = Some(SecondPayment { method, cents });
     }
     let mut stmt = conn.prepare(
-        "SELECT product_id, title, qty, unit_price_cents, discount_cents, line_total_cents
+        "SELECT product_id, title, qty, unit_price_cents, discount_cents, line_total_cents, id,
+                coalesce((SELECT sum(r.qty) FROM sale_return_items r WHERE r.sale_item_id = sale_items.id), 0)
            FROM sale_items WHERE sale_id = ?1 ORDER BY id",
     )?;
     sale.items = stmt
@@ -761,6 +779,8 @@ pub fn get(conn: &Connection, id: i64) -> Result<Sale> {
                 unit_price_cents: r.get(3)?,
                 discount_cents: r.get(4)?,
                 line_total_cents: r.get(5)?,
+                id: r.get(6)?,
+                returned_qty: r.get(7)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;

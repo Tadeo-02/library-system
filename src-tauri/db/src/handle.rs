@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use crate as db;
 use crate::error::{Error, Result};
-use crate::{prices, products, sales, stock, tags};
+use crate::{prices, products, returns, sales, stock, tags};
 
 /// Rows a list shows at most. More would be slow to draw on low-end PCs.
 const LIST_LIMIT: u32 = 200;
@@ -32,6 +32,8 @@ pub const READS: &[&str] = &[
     "sales_for_day",
     "prices_on_day",
     "recent_sales",
+    "preview_return",
+    "returns_for_day",
     "price_history",
     "preview_price_undo",
     "stock_history",
@@ -131,6 +133,18 @@ pub fn handle(conn: &Connection, name: &str, args: Value) -> Result<Value> {
         "sales_for_day" => {
             let a: Day = parse(name, args)?;
             to_json(sales::list_for_day(conn, &a.day)?)
+        }
+        "preview_return" => {
+            let a: Return = parse(name, args)?;
+            to_json(returns::preview(conn, &a.new_return)?)
+        }
+        "create_return" => {
+            let a: Return = parse(name, args)?;
+            to_json(returns::create(conn, &a.new_return)?)
+        }
+        "returns_for_day" => {
+            let a: Day = parse(name, args)?;
+            to_json(returns::list_for_day(conn, &a.day)?)
         }
         "recent_sales" => to_json(sales::recent(conn, HISTORY_LIMIT)?),
         "price_history" => to_json(prices::history(conn, HISTORY_LIMIT)?),
@@ -244,6 +258,11 @@ struct CreateLateSale {
 }
 
 #[derive(Deserialize)]
+struct Return {
+    new_return: returns::NewReturn,
+}
+
+#[derive(Deserialize)]
 struct PricesOnDay {
     day_start: String,
     product_ids: Vec<i64>,
@@ -328,6 +347,12 @@ mod tests {
     fn reads_change_nothing() {
         let conn = db::open_in_memory().unwrap();
         let id = new_product(&conn, "Saga 1", 1500, 3);
+        let sale = handle(
+            &conn,
+            "create_sale",
+            json!({ "sale": { "items": [{ "product_id": id, "qty": 1 }], "payment_method": "cash" } }),
+        )
+        .unwrap();
         let version = || -> i64 {
             conn.query_row("SELECT total_changes()", [], |r| r.get(0))
                 .unwrap()
@@ -335,8 +360,14 @@ mod tests {
         let before = version();
         let args = json!({
             "query": "saga", "code": "1", "id": id, "product_id": id, "day": "2026-12-16",
-            "change": { "mode": "percent", "value": 1000, "product_ids": [id], "note": null }
+            "change": { "mode": "percent", "value": 1000, "product_ids": [id], "note": null },
+            "new_return": {
+                "sale_id": sale["id"], "payment_method": "cash",
+                "items": [{ "item_id": sale["items"][0]["id"], "qty": 1 }]
+            }
         });
+        // The return is a good one, so its preview gets all the way.
+        assert!(handle(&conn, "preview_return", args.clone()).is_ok());
         for name in READS {
             let _ = handle(&conn, name, args.clone());
         }

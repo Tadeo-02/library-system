@@ -9,7 +9,7 @@ use rusqlite::types::ValueRef;
 use crate::error::Result;
 
 /// File name, column names and query of each sheet. Money comes as "9090,50".
-const SHEETS: [(&str, &str, &str); 4] = [
+const SHEETS: [(&str, &str, &str); 5] = [
     (
         "productos.csv",
         "Número;Código interno;Tipo;Título;Autores;Editorial;Serie;Número de serie;Tomo;Edición;Variante;ISBN;Código de barras;Precio;Stock",
@@ -37,6 +37,16 @@ const SHEETS: [(&str, &str, &str); 4] = [
                 CASE WHEN s.second_payment_cents IS NOT NULL
                      THEN printf('%d,%02d', s.second_payment_cents / 100, s.second_payment_cents % 100) END
            FROM sales s JOIN sale_items i ON i.sale_id = s.id ORDER BY s.id, i.id",
+    ),
+    (
+        "devoluciones.csv",
+        "Devolución;Fecha;Venta;Medio;Producto;Título;Cantidad;Monto devuelto",
+        "SELECT r.id, datetime(r.created_at, 'localtime'), r.sale_id,
+                CASE r.payment_method WHEN 'cash' THEN 'Efectivo' WHEN 'card' THEN 'Tarjeta'
+                                      WHEN 'transfer' THEN 'Transferencia' ELSE 'Otro' END,
+                i.product_id, i.title, x.qty, printf('%d,%02d', x.amount_cents / 100, x.amount_cents % 100)
+           FROM sale_returns r JOIN sale_return_items x ON x.return_id = r.id
+           JOIN sale_items i ON i.id = x.sale_item_id ORDER BY r.id, x.id",
     ),
     (
         "stock.csv",

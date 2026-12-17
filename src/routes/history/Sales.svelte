@@ -2,9 +2,12 @@
 	import { api, loadedLater, localDay, localTime, type Sale } from '#lib/api.ts';
 	import { paymentText } from '#lib/labels.ts';
 	import { formatCents } from '#lib/money.ts';
+	import ReturnForm from '#lib/ReturnForm.svelte';
+	import { fullyReturned, itemsText } from '#lib/returns.ts';
 
 	let sales = $state.raw<Sale[]>([]);
 	let confirming = $state<number | null>(null);
+	let returning = $state<number | null>(null);
 	let error = $state('');
 	let notice = $state('');
 
@@ -16,6 +19,13 @@
 		}
 	}
 	load();
+
+	async function returned(id: number) {
+		returning = null;
+		error = '';
+		notice = `Devolución de la venta #${id} guardada. Los productos volvieron al stock.`;
+		await load();
+	}
 
 	async function undo(id: number) {
 		confirming = null;
@@ -52,7 +62,7 @@
 						{localTime(s.sold_at, true)}
 					{/if}
 				</td>
-				<td>{s.items.map((i) => `${i.qty} × ${i.title}`).join(', ')}</td>
+				<td>{itemsText(s)}</td>
 				<td>{paymentText(s)}</td>
 				<td class="num">{formatCents(s.total_cents)}</td>
 				<td class="num actions">
@@ -60,14 +70,28 @@
 						<span class="stamp">Por enviar</span>
 					{:else if s.status === 'voided'}
 						<span class="stamp">Anulada</span>
+					{:else if fullyReturned(s)}
+						<span class="stamp">Devuelta</span>
 					{:else if confirming === s.id}
 						<button class="danger small" onclick={() => undo(s.id)}>Sí, anular</button>
 						<button class="secondary small" onclick={() => (confirming = null)}>No</button>
 					{:else}
+						<button class="secondary small" onclick={() => (returning = s.id)}>Devolver</button>
 						<button class="secondary small" onclick={() => (confirming = s.id)}>Anular</button>
 					{/if}
 				</td>
 			</tr>
+			{#if returning === s.id}
+				<tr>
+					<td colspan="6">
+						<ReturnForm
+							sale={s}
+							ondone={() => returned(s.id)}
+							oncancel={() => (returning = null)}
+						/>
+					</td>
+				</tr>
+			{/if}
 		{:else}
 			<tr><td colspan="6" class="empty">Todavía no hay ventas.</td></tr>
 		{/each}

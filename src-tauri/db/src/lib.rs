@@ -9,6 +9,7 @@ pub mod mirror;
 pub mod outbox;
 pub mod prices;
 pub mod products;
+pub mod returns;
 pub mod sales;
 pub mod stock;
 pub mod tags;
@@ -33,6 +34,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0010_purchase_cost.sql"),
     include_str!("../migrations/0011_line_discount.sql"),
     include_str!("../migrations/0012_second_payment.sql"),
+    include_str!("../migrations/0013_sale_returns.sql"),
 ];
 
 /// Open (or create) the database file and bring its schema up to date.
