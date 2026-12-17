@@ -38,6 +38,17 @@ npm run lint && npm run check && npm test && npm run build
 cd src-tauri && cargo fmt && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
+## Version number
+
+- It shows in the top left corner of the app. It lives in one place: `version` in `src-tauri/Cargo.toml`.
+  The `version` in `package.json` is not used: leave it alone.
+- `0.MINOR.PATCH`. Every PR that changes the app raises it: a `feat` adds 1 to MINOR and sets PATCH to 0; a `fix`
+  or any other change to the app adds 1 to PATCH. PRs with only docs don't change it.
+- It started at `0.20.0` on 2026-12-17: MINOR is the count of "New" changes in Trailhead's version history.
+- `1.0.0` is for the day the shop starts using the app. The owner decides it.
+- After changing it, run `cargo check` in `src-tauri` so `Cargo.lock` follows.
+- The server only talks to PCs with its same version: once there is a server, update it and the PCs together.
+
 ## Git and GitHub
 
 - Commits and PR titles use Conventional Commits: `feat(scope): …`, `fix: …`, `docs: …`, `chore: …`.
@@ -60,6 +71,8 @@ Read `get_project_overview` first.
   - `acceptanceCriteria`: a plain list. Trailhead numbers it AC-1, AC-2…
   - `status`: short note, e.g. `Hecho`, `En PR #4`, `Pendiente`.
   - `sideNote`: a caveat, link or open question.
+- The column "Versiones" is not a story column: one card per version of the app (`v0.20.0`), with what it brings and
+  its PRs. Add the card in the same work that raises the version.
 - Stories never move to Done and are never ticked off: they stay in their column and `status` changes.
 - If the tools lack these fields, the MCP server is older than Trailhead. Ask the owner to reconnect it. Never put
   story fields in `notes`.
