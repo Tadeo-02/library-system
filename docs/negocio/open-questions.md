@@ -8,6 +8,18 @@ Questions 4–17 (Windows version, invoicing, merch). That file stays until they
 
 ## New
 
+- **How the shop gives discounts** (sales rules 5 and 9). Today both discount boxes take pesos, and "20" typed for
+  20 % takes $20 off without a warning. The owner asks the shop first (2026-12-17). Typing `$` to mean pesos is
+  ruled out. To ask:
+  1. Do they think of a discount as a percentage, an amount in pesos or the final price?
+  2. Always the same percentages (5, 10, 15) or any?
+  3. More often on one product or on the whole sale?
+  4. When do they give a discount on a book or comic?
+  5. How do they enter it in today's system, and what bothers them about it?
+
+  Ideas, depending on the answer: a `%` box only, a `%` / `$` switch next to the box, or buttons with the usual
+  percentages.
+
 - **Who hosts the online database, and what it costs per month.** Not talked about with the client yet. Needed
   before online mode is turned on (decision 0009).
 - **Invoicing preorders** (decision 0010): the owner thinks the invoice is made when the customer pays on the

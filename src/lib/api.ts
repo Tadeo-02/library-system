@@ -119,7 +119,6 @@ export interface BulkChange {
 	mode: PriceMode;
 	/** cents for set/amount, basis points for percent (1000 = 10%) */
 	value: number;
-	round_to_cents?: number | null;
 	note?: string | null;
 }
 

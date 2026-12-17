@@ -10,7 +10,9 @@
    - `amount`: new price = old + value (value may be negative).
    - `percent`: new price = old × (1 + value / 10 000). Value in basis points.
 4. A bulk change is refused if any new price would be below 0, or if `percent` lowers by 100 % or more.
-5. Optional rounding: to the nearest multiple of N cents, half away from zero.
+5. A bulk change rounds merch to the nearest $100 (`10000` cents), half away from zero, whatever the mode. Books and
+   comics are never rounded (rule 8). Nobody picks the step. Rounding never takes merch below $100; only a price of
+   exactly 0 stays 0. (Owner, 2026-12-17.) A price typed in the product form is saved as typed.
 6. A bulk change can be previewed without saving.
 7. Undoing a batch is a new batch with `undoes` set. Prices that changed again after the batch stay, unless the
    user chooses to overwrite them.
@@ -38,12 +40,10 @@ ask the owner before changing these rules.
 - The government has tried to repeal this law during 2026.
 - In this app, `book` and `comic` count as books under this law. `other` (merch) doesn't.
 
-### Not built yet
+### Built: no rounding, and the 10 % cap
 
 8. A book's price is the publisher's PVP. It is never rounded. A bulk change on books is for typing in the
    publisher's new prices (e.g. the publisher's own percentage), so rounding is off for `book` and `comic`.
-
-### Built: the 10 % cap
 
 9. A discount on a book line can be 10 % of its PVP at most. A discount on the whole sale counts against the book
    lines too: the book part of a sale never gets more than 10 % off in total. The law allows that 10 % only at
@@ -59,6 +59,6 @@ ask the owner before changing these rules.
 
 - There is no legal rule or common convention for how a shop rounds its own prices in Argentina.
 - **The shop rounds its own prices to $100** (`10000` cents). That is merch only. Books are never rounded (rule 8).
-  (Owner, 2026-12-16.) Not built yet: today the rounding step is picked by hand on each bulk change.
+  (Owner, 2026-12-16.) Every bulk change does it (rule 5).
 - When change can't be given exactly, the difference must favor the customer (Ley 22.802, art. 9 bis, added by
   Ley 25.954). If the app ever rounds a cash amount to pay, it rounds **down** for the customer, never up.
