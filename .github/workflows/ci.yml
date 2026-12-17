@@ -39,7 +39,11 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - name: Linux build deps for Tauri
+        # It usually takes under a minute, but it once hung for 10 (2026-12-17). Try again, then fail soon.
+        timeout-minutes: 5
         run: |
+          echo 'Acquire::Retries "3"; Acquire::http::Timeout "20"; Acquire::https::Timeout "20";' |
+            sudo tee /etc/apt/apt.conf.d/99-ci-timeout
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
       - run: rustup component add rustfmt clippy
