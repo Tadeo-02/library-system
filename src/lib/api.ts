@@ -153,6 +153,17 @@ export interface Sale {
 	pending: boolean;
 }
 
+/** A sale made at a fair, loaded later from its sheet (sales rules 17 to 21). */
+export interface NewLateSale {
+	/** From `dayStartUtc`: when the fair's day started here, in UTC. */
+	day_start: string;
+	items: { product_id: number; qty: number }[];
+	payment_method: Payment;
+	discount_cents: number;
+	note?: string;
+	request_id: string;
+}
+
 /** One bulk price change. */
 export interface PriceBatch {
 	id: number;
@@ -296,6 +307,14 @@ export const api = {
 	/** `allowShort`: online mode, the clerk confirmed a sale the copy says has no stock (sales rule 14). */
 	createSale: (sale: NewSale, allowShort = false) =>
 		call<Sale>('create_sale', { sale, allow_short: allowShort }),
+	/** Takes the prices of that day and adds missing stock first. In online mode it needs the connection. */
+	createLateSale: (sale: NewLateSale) => call<Sale>('create_late_sale', { sale }),
+	/** The prices a fair sale of that day would take. */
+	pricesOnDay: (dayStart: string, productIds: number[]) =>
+		call<{ product_id: number; price_cents: number }[]>('prices_on_day', {
+			day_start: dayStart,
+			product_ids: productIds
+		}),
 	voidSale: (id: number) => call<Sale>('void_sale', { id }),
 	salesForDay: (day: string) => call<Sale[]>('sales_for_day', { day }),
 	recentSales: () => call<Sale[]>('recent_sales'),
@@ -373,6 +392,25 @@ export function today(): string {
 /** Whole days since a SQLite UTC time. */
 export function daysSince(utc: string, now = Date.now()): number {
 	return Math.floor((now - Date.parse(utc.replace(' ', 'T') + 'Z')) / 86_400_000);
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** The local day ("YYYY-MM-DD") of a SQLite UTC time. */
+export function localDay(utc: string): string {
+	const d = new Date(utc.replace(' ', 'T') + 'Z');
+	return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** When a local day ("YYYY-MM-DD") starts, as a SQLite UTC time. The server may be in another time zone. */
+export function dayStartUtc(day: string): string {
+	const [y, m, d] = day.split('-').map(Number);
+	return new Date(y, m - 1, d).toISOString().slice(0, 19).replace('T', ' ');
+}
+
+/** When a sale was loaded, if that was on a later day than the one it counts on (sales rule 19). */
+export function loadedLater(s: Pick<Sale, 'sold_at' | 'created_at'>): string | null {
+	return localDay(s.created_at) > localDay(s.sold_at) ? localTime(s.created_at, true) : null;
 }
 
 /** SQLite UTC time ("YYYY-MM-DD HH:MM:SS") shown in local time. */

@@ -366,6 +366,177 @@ pub fn record_sent(conn: &Connection, s: SentSale) -> Result<Sale> {
     get(conn, sale_id)
 }
 
+/// A sale made away from the shop, at a fair, loaded later from the sheet it was written on (sales rules 17
+/// to 21).
+#[derive(Debug, Clone, Deserialize)]
+pub struct LateSale {
+    /// When the day of the fair started on the shop's clock, in UTC (`YYYY-MM-DD HH:MM:SS`). The screen works
+    /// it out from the day typed, because the server's clock may be in another time zone.
+    pub day_start: String,
+    pub items: Vec<NewSaleItem>,
+    pub payment_method: Payment,
+    #[serde(default)]
+    pub discount_cents: i64,
+    pub note: Option<String>,
+    #[serde(default)]
+    pub request_id: Option<String>,
+}
+
+/// Note of the movement that adds the stock a fair sale found missing (sales rule 21).
+pub const LATE_SHORT_NOTE: &str = "Venta cargada tarde: faltaba stock";
+
+/// When a fair sale counts: noon of its day, so the local day is right whatever the time zone; never later
+/// than now. Refuses a bad date or a day that hasn't started yet (rule 21).
+fn late_sold_at(conn: &Connection, day_start: &str) -> Result<String> {
+    if !is_datetime(day_start) {
+        return Err(Error::Invalid("La fecha de la venta no es válida".into()));
+    }
+    let (future, sold_at): (bool, String) = conn.query_row(
+        "SELECT ?1 > datetime('now'), min(datetime(?1, '+12 hours'), datetime('now'))",
+        [day_start],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if future {
+        return Err(Error::Invalid(
+            "La fecha de la venta no puede ser un día que todavía no llegó".into(),
+        ));
+    }
+    Ok(sold_at)
+}
+
+/// The price a product had when `day_start` began (rules 20 and 24): the price before its first change
+/// from then on, or today's price if it never changed since. A product created later gets its first price.
+fn price_at(conn: &Connection, product_id: i64, day_start: &str) -> Result<i64> {
+    conn.query_row(
+        "SELECT coalesce((SELECT old_price_cents FROM price_changes
+                           WHERE product_id = p.id AND created_at >= ?2
+                           ORDER BY created_at, id LIMIT 1),
+                         p.price_cents)
+           FROM products p WHERE p.id = ?1",
+        params![product_id, day_start],
+        |r| r.get(0),
+    )
+    .optional()?
+    .ok_or(Error::NotFound)
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DayPrice {
+    pub product_id: i64,
+    pub price_cents: i64,
+}
+
+/// The prices a fair sale would take, for the screen to show before saving.
+pub fn prices_on_day(conn: &Connection, day_start: &str, ids: &[i64]) -> Result<Vec<DayPrice>> {
+    if !is_datetime(day_start) {
+        return Err(Error::Invalid("La fecha de la venta no es válida".into()));
+    }
+    ids.iter()
+        .map(|&id| {
+            Ok(DayPrice {
+                product_id: id,
+                price_cents: price_at(conn, id, day_start)?,
+            })
+        })
+        .collect()
+}
+
+/// Load a fair sale (rules 17 to 21). It counts on its day, takes that day's prices, and keeps when it was
+/// loaded (`created_at`). Short stock is not refused: the copies were sold, so an `auto_adjustment` adds
+/// what is missing first. Its stock movements carry the sale's date. A `request_id` already saved returns
+/// that sale and changes nothing.
+pub fn create_late(conn: &Connection, s: LateSale) -> Result<Sale> {
+    let request_id = s.request_id.as_deref().map(str::trim);
+    if request_id.is_some_and(|r| r.is_empty() || r.len() > MAX_REQUEST_ID) {
+        return Err(Error::Invalid(
+            "El identificador de la venta no es válido".into(),
+        ));
+    }
+    let tx = conn.unchecked_transaction()?;
+    if let Some(r) = request_id {
+        let saved: Option<i64> = tx
+            .query_row("SELECT id FROM sales WHERE request_id = ?1", [r], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        if let Some(id) = saved {
+            drop(tx);
+            return get(conn, id);
+        }
+    }
+    let sold_at = late_sold_at(&tx, &s.day_start)?;
+    if s.items.is_empty() {
+        return Err(Error::Invalid("La venta no tiene productos".into()));
+    }
+    let mut lines = Vec::with_capacity(s.items.len());
+    let mut subtotal: i64 = 0;
+    for it in &s.items {
+        if it.qty <= 0 {
+            return Err(Error::Invalid("La cantidad tiene que ser 1 o más".into()));
+        }
+        let p = products::get(&tx, it.product_id)?;
+        let price = price_at(&tx, p.id, &s.day_start)?;
+        subtotal = price
+            .checked_mul(it.qty)
+            .and_then(|l| subtotal.checked_add(l))
+            .ok_or_else(|| Error::Invalid("La venta es demasiado grande".into()))?;
+        lines.push((p, it.qty, price));
+    }
+    if s.discount_cents < 0 || s.discount_cents > subtotal {
+        return Err(Error::Invalid(
+            "El descuento tiene que estar entre 0 y el subtotal".into(),
+        ));
+    }
+    tx.execute(
+        "INSERT INTO sales (payment_method, subtotal_cents, discount_cents, total_cents, note, request_id, sold_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            s.payment_method.as_str(),
+            subtotal,
+            s.discount_cents,
+            subtotal - s.discount_cents,
+            s.note.as_deref().filter(|n| !n.trim().is_empty()),
+            request_id,
+            sold_at
+        ],
+    )?;
+    let sale_id = tx.last_insert_rowid();
+    // Stock first, per product: the same product twice in the sale counts together.
+    let mut seen = Vec::new();
+    for (p, _, _) in &lines {
+        if seen.contains(&p.id) {
+            continue;
+        }
+        seen.push(p.id);
+        let wanted: i64 = lines
+            .iter()
+            .filter(|(o, _, _)| o.id == p.id)
+            .map(|(_, q, _)| q)
+            .sum();
+        if wanted > p.stock_qty {
+            tx.execute(
+                "INSERT INTO stock_movements (product_id, qty_delta, reason, sale_id, note, created_at)
+                 VALUES (?1, ?2, 'auto_adjustment', ?3, ?4, ?5)",
+                params![p.id, wanted - p.stock_qty, sale_id, LATE_SHORT_NOTE, sold_at],
+            )?;
+        }
+    }
+    for (p, qty, price) in &lines {
+        tx.execute(
+            "INSERT INTO sale_items (sale_id, product_id, title, qty, unit_price_cents, line_total_cents)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![sale_id, p.id, p.title, qty, price, price * qty],
+        )?;
+        tx.execute(
+            "INSERT INTO stock_movements (product_id, qty_delta, reason, sale_id, created_at)
+             VALUES (?1, ?2, 'sale', ?3, ?4)",
+            params![p.id, -qty, sale_id, sold_at],
+        )?;
+    }
+    tx.commit()?;
+    get(conn, sale_id)
+}
+
 /// Cancel a sale and put its items back in stock.
 pub fn void(conn: &Connection, id: i64) -> Result<Sale> {
     let tx = conn.unchecked_transaction()?;
@@ -468,6 +639,158 @@ mod tests {
             note: None,
             request_id: None,
         }
+    }
+
+    fn late(day_start: &str, items: &[(i64, i64)], discount: i64) -> LateSale {
+        LateSale {
+            day_start: day_start.into(),
+            items: items
+                .iter()
+                .map(|&(product_id, qty)| NewSaleItem { product_id, qty })
+                .collect(),
+            payment_method: Payment::Cash,
+            discount_cents: discount,
+            note: None,
+            request_id: None,
+        }
+    }
+
+    /// A price change at `at`, from `old` to the product's current price.
+    fn changed_at(conn: &Connection, product_id: i64, old: i64, at: &str) {
+        conn.execute(
+            "INSERT INTO price_changes (product_id, old_price_cents, new_price_cents, created_at)
+             SELECT id, ?2, price_cents, ?3 FROM products WHERE id = ?1",
+            params![product_id, old, at],
+        )
+        .unwrap();
+    }
+
+    fn count(conn: &Connection, sql: &str) -> i64 {
+        conn.query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn a_fair_sale_counts_on_its_day_and_keeps_when_it_was_loaded() {
+        let conn = open_in_memory().unwrap();
+        let a = create_product(&conn, &comic("A", "1", 1000, 5)).unwrap();
+        // Midnight in Argentina (UTC−3) is 03:00 UTC.
+        let s = create_late(&conn, late("2026-12-10 03:00:00", &[(a.id, 2)], 100)).unwrap();
+        assert_eq!(s.sold_at, "2026-12-10 15:00:00");
+        assert!(s.created_at > s.sold_at);
+        assert_eq!((s.subtotal_cents, s.total_cents), (2000, 1900));
+        assert_eq!(get_product(&conn, a.id).unwrap().stock_qty, 3);
+        // Its stock movement carries the sale's date (rule 21).
+        let moved: String = conn
+            .query_row(
+                "SELECT created_at FROM stock_movements WHERE sale_id = ?1",
+                [s.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(moved, s.sold_at);
+    }
+
+    #[test]
+    fn a_fair_sale_takes_the_price_at_the_start_of_its_day() {
+        let conn = open_in_memory().unwrap();
+        let a = create_product(&conn, &comic("A", "1", 1200, 9)).unwrap();
+        // 800 until the 9th at noon, 1000 until the 10th after hours, 1200 since.
+        changed_at(&conn, a.id, 800, "2026-12-09 15:00:00");
+        conn.execute(
+            "UPDATE price_changes SET new_price_cents = 1000 WHERE product_id = ?1",
+            [a.id],
+        )
+        .unwrap();
+        changed_at(&conn, a.id, 1000, "2026-12-10 23:00:00");
+        let price = |day_start: &str| {
+            create_late(&conn, late(day_start, &[(a.id, 1)], 0))
+                .unwrap()
+                .items[0]
+                .unit_price_cents
+        };
+        assert_eq!(price("2026-12-08 03:00:00"), 800);
+        // Changed during the 9th: the price before the change (owner, 2026-12-17).
+        assert_eq!(price("2026-12-09 03:00:00"), 800);
+        assert_eq!(price("2026-12-10 03:00:00"), 1000);
+        assert_eq!(price("2026-12-11 03:00:00"), 1200);
+        let shown = prices_on_day(&conn, "2026-12-09 03:00:00", &[a.id]).unwrap();
+        assert_eq!(shown[0].price_cents, 800);
+    }
+
+    #[test]
+    fn a_product_created_after_the_fair_takes_its_first_price() {
+        let conn = open_in_memory().unwrap();
+        let a = create_product(&conn, &comic("A", "1", 700, 3)).unwrap();
+        // Created today at 500, raised to 700 a minute later: the fair, days ago, takes 500.
+        changed_at(&conn, a.id, 500, "2099-01-01 00:00:00");
+        let s = create_late(&conn, late("2026-12-10 03:00:00", &[(a.id, 1)], 0)).unwrap();
+        assert_eq!(s.items[0].unit_price_cents, 500);
+    }
+
+    #[test]
+    fn a_fair_sale_adds_the_missing_stock_first() {
+        let conn = open_in_memory().unwrap();
+        let a = create_product(&conn, &comic("A", "1", 500, 1)).unwrap();
+        let s = create_late(
+            &conn,
+            late("2026-12-10 03:00:00", &[(a.id, 2), (a.id, 1)], 0),
+        )
+        .unwrap();
+        assert_eq!(get_product(&conn, a.id).unwrap().stock_qty, 0);
+        let (qty, note, at): (i64, String, String) = conn
+            .query_row(
+                "SELECT qty_delta, note, created_at FROM stock_movements
+                  WHERE reason = 'auto_adjustment' AND sale_id = ?1",
+                [s.id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            (qty, note.as_str(), at.as_str()),
+            (2, LATE_SHORT_NOTE, s.sold_at.as_str())
+        );
+        // Voiding gives the stock back as usual.
+        void(&conn, s.id).unwrap();
+        assert_eq!(get_product(&conn, a.id).unwrap().stock_qty, 3);
+    }
+
+    #[test]
+    fn a_fair_sale_can_be_today_but_never_in_the_future() {
+        let conn = open_in_memory().unwrap();
+        let a = create_product(&conn, &comic("A", "1", 500, 5)).unwrap();
+        let utc = |modifier: &str| -> String {
+            conn.query_row("SELECT datetime('now', ?1)", [modifier], |r| r.get(0))
+                .unwrap()
+        };
+        let today = create_late(&conn, late(&utc("-1 hours"), &[(a.id, 1)], 0)).unwrap();
+        assert!(today.sold_at <= utc("+0 seconds"));
+        let err = create_late(&conn, late(&utc("+1 hours"), &[(a.id, 1)], 0)).unwrap_err();
+        assert!(err.to_string().contains("todavía no llegó"), "{err}");
+        for bad in ["2026-12-32 03:00:00", "ayer", ""] {
+            assert!(create_late(&conn, late(bad, &[(a.id, 1)], 0)).is_err());
+        }
+        assert!(create_late(&conn, late("2026-12-10 03:00:00", &[(a.id, 1)], 501)).is_err());
+        assert!(create_late(&conn, late("2026-12-10 03:00:00", &[], 0)).is_err());
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM sales"), 1);
+        assert_eq!(get_product(&conn, a.id).unwrap().stock_qty, 4);
+    }
+
+    #[test]
+    fn a_fair_sale_sent_twice_is_saved_once() {
+        let conn = open_in_memory().unwrap();
+        let a = create_product(&conn, &comic("A", "1", 500, 5)).unwrap();
+        let send = || {
+            create_late(
+                &conn,
+                LateSale {
+                    request_id: Some("7f1c2e0a-0d3b-4b8e-9a51-2f6c1d9e4b10".into()),
+                    ..late("2026-12-10 03:00:00", &[(a.id, 1)], 0)
+                },
+            )
+            .unwrap()
+        };
+        assert_eq!(send().id, send().id);
+        assert_eq!(get_product(&conn, a.id).unwrap().stock_qty, 4);
     }
 
     #[test]

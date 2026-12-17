@@ -899,6 +899,17 @@ mod against_a_server {
         assert!(online.status(&db).unwrap().connected);
         // Restoring a backup is done on the server.
         assert!(online.is_online());
+        // A fair sale goes to the server, not the queue (sales, owner 2026-12-17).
+        let fair = json!({ "sale": {
+            "day_start": "2026-12-10 03:00:00", "items": [{ "product_id": id, "qty": 1 }],
+            "payment_method": "cash", "request_id": "5d0b7c3e-1f2a-4c5b-8d6e-7f8091a2b3c4"
+        }});
+        let s = online.call(&db, "create_late_sale", fair.clone()).unwrap();
+        assert_eq!(
+            (s["pending"].clone(), s["sold_at"].clone()),
+            (json!(false), json!("2026-12-10 15:00:00"))
+        );
+        assert_eq!(stock(&online, &db, id), 4);
 
         // Without a connection: only selling.
         let real = online.config();
@@ -913,6 +924,15 @@ mod against_a_server {
                 &db,
                 "adjust_stock",
                 json!({ "product_id": id, "delta": 1, "reason": "purchase", "note": null }),
+            )
+            .unwrap_err();
+        assert_eq!(err.to_string(), OFFLINE);
+        let err = online
+            .call(
+                &db,
+                "create_late_sale",
+                json!({ "sale": { "day_start": "2026-12-10 03:00:00",
+                    "items": [{ "product_id": id, "qty": 1 }], "payment_method": "cash" } }),
             )
             .unwrap_err();
         assert_eq!(err.to_string(), OFFLINE);
@@ -931,7 +951,7 @@ mod against_a_server {
         online.save(real).unwrap();
         online.sync_now(&db);
         assert_eq!(online.status(&db).unwrap().pending, 0);
-        assert_eq!(stock(&online, &db, id), 4);
+        assert_eq!(stock(&online, &db, id), 3);
         online.go_local(&db).unwrap();
         assert!(!online.is_online());
         std::fs::remove_dir_all(dir).unwrap();

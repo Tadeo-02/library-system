@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { api, localTime, type Sale } from '#lib/api.ts';
+	import { api, loadedLater, localDay, localTime, type Sale } from '#lib/api.ts';
 	import { paymentLabels } from '#lib/labels.ts';
 	import { formatCents } from '#lib/money.ts';
 
@@ -44,7 +44,14 @@
 		{#each sales as s, i (s.pending ? `p${i}` : s.id)}
 			<tr class:undone={s.status === 'voided'}>
 				<td class="num code">{s.pending ? '' : s.id}</td>
-				<td>{localTime(s.sold_at, true)}</td>
+				<td>
+					{#if loadedLater(s)}
+						{localDay(s.sold_at).split('-').reverse().join('/')}
+						<span class="muted">· Cargada el {loadedLater(s)}</span>
+					{:else}
+						{localTime(s.sold_at, true)}
+					{/if}
+				</td>
 				<td>{s.items.map((i) => `${i.qty} × ${i.title}`).join(', ')}</td>
 				<td>{paymentLabels[s.payment_method]}</td>
 				<td class="num">{formatCents(s.total_cents)}</td>

@@ -1,5 +1,13 @@
 import { expect, it } from 'vitest';
-import { daysSince, isShortStockError, newRequestId, SHORT_STOCK } from './api.ts';
+import {
+	dayStartUtc,
+	daysSince,
+	isShortStockError,
+	loadedLater,
+	localDay,
+	newRequestId,
+	SHORT_STOCK
+} from './api.ts';
 
 it('counts whole days since a database time', () => {
 	const now = Date.parse('2026-12-14T12:00:00Z');
@@ -28,4 +36,24 @@ it('makes a UUID v4 without randomUUID too', () => {
 it('knows the question about selling without stock', () => {
 	expect(isShortStockError(SHORT_STOCK)).toBe(true);
 	expect(isShortStockError('"Saga 1": solo hay 1 en stock')).toBe(false);
+});
+
+it('works out when a local day starts, in UTC', () => {
+	const start = new Date(dayStartUtc('2026-12-10').replace(' ', 'T') + 'Z');
+	expect([start.getFullYear(), start.getMonth(), start.getDate(), start.getHours()]).toEqual([
+		2026, 11, 10, 0
+	]);
+	expect(localDay(dayStartUtc('2026-12-10'))).toBe('2026-12-10');
+});
+
+it('says when a sale was loaded only if it was on a later day', () => {
+	const noon = (day: string) => {
+		const d = new Date(dayStartUtc(day).replace(' ', 'T') + 'Z');
+		d.setHours(12);
+		return d.toISOString().slice(0, 19).replace('T', ' ');
+	};
+	expect(loadedLater({ sold_at: noon('2026-12-10'), created_at: noon('2026-12-10') })).toBeNull();
+	expect(loadedLater({ sold_at: noon('2026-12-10'), created_at: noon('2026-12-12') })).toMatch(
+		/12/
+	);
 });

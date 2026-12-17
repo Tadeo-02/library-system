@@ -59,10 +59,11 @@ Decision: [0009](../decisiones/0009-online-database-offline-sales.md).
 16. The server never refuses a sale made offline: it already happened. Missing stock follows stock rule 10. Its
     prices are the ones the PC had when the sale was made (rule 4).
 
-## Sales made away from the shop (not built yet)
+## Sales made away from the shop (built)
 
-Fairs happen without the system. The shop writes the sales down and loads them days later, back at the shop.
-(Owner, 2026-12-16.)
+Fairs happen without the system. The shop writes the sales down on a sheet and loads them days later, back at the
+shop. (Owner, 2026-12-16.) No PC goes to the fair. In online mode, loading a fair sale needs the connection, like
+any change other than a counter sale: it never goes into the queue. (Owner, 2026-12-17.)
 
 17. A sale can be loaded with an earlier date: the day it was really made. It counts on that day. Fair sales are
     normal sales and are not shown apart. (Owner, 2026-12-16.)
@@ -70,11 +71,13 @@ Fairs happen without the system. The shop writes the sales down and loads them d
     (stock rule 12). Nothing beyond. (Owner, 2026-12-16.) The payment day of rule 24 is not a sale date: it
     only picks the price.
 19. The sale also keeps when it was loaded. The sales lists show "Cargada el …" next to it, so a day's total
-    that changed later can be explained. (Owner, 2026-12-16.)
+    that changed later can be explained. (Owner, 2026-12-16.) It shows only when the sale was loaded on a later
+    day than the one it counts on. (Owner, 2026-12-17.)
 20. Each line takes the price the product had when the sale was made (rule 4): a fair is like a PC without a
     connection. The app gets it from the price history for that day. A product created after that day takes its
     first price. Discounts work as usual, with the book cap of [prices.md](prices.md) rule 9. (Owner,
-    2026-12-16.)
+    2026-12-16.) If the price changed during that day, the sale takes the price at the start of the day, before
+    any change of that day: prices are usually changed after hours. (Owner, 2026-12-17.)
 21. (Owner, 2026-12-16.)
     - The date can't be in the future.
     - The sale's stock movements carry the sale's date too. Other movements and price changes never take an
@@ -83,8 +86,9 @@ Fairs happen without the system. The shop writes the sales down and loads them d
       an `auto_adjustment` for the missing quantity, with the note `Venta cargada tarde: faltaba stock`, then
       saves the sale. This works in Local mode too, not only online (stock rule 10 is for online mode).
 
-To build it, `sales` needs a migration: the day the sale happened, apart from when it was loaded. Today
-`created_at` is UTC, and rule 8 counts by the local day.
+Built on the screen Vender, option "Venta de feria". `sales.sold_at` is when the sale counts (noon of the fair's
+day, never later than when it was loaded) and `created_at` is when it was loaded. The screen sends when the day
+started here in UTC, because the server's clock may be in another time zone.
 
 ## Discount on the whole sale (not built yet)
 

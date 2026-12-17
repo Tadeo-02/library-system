@@ -30,6 +30,7 @@ pub const READS: &[&str] = &[
     "stock_movements",
     "preview_price_change",
     "sales_for_day",
+    "prices_on_day",
     "recent_sales",
     "price_history",
     "preview_price_undo",
@@ -112,6 +113,14 @@ pub fn handle(conn: &Connection, name: &str, args: Value) -> Result<Value> {
         "create_sale" => {
             let a: CreateSale = parse(name, args)?;
             to_json(sales::create(conn, a.sale)?)
+        }
+        "create_late_sale" => {
+            let a: CreateLateSale = parse(name, args)?;
+            to_json(sales::create_late(conn, a.sale)?)
+        }
+        "prices_on_day" => {
+            let a: PricesOnDay = parse(name, args)?;
+            to_json(sales::prices_on_day(conn, &a.day_start, &a.product_ids)?)
         }
         "void_sale" => {
             let a: Id = parse(name, args)?;
@@ -219,6 +228,17 @@ struct PriceChange {
 #[derive(Deserialize)]
 struct CreateSale {
     sale: sales::NewSale,
+}
+
+#[derive(Deserialize)]
+struct CreateLateSale {
+    sale: sales::LateSale,
+}
+
+#[derive(Deserialize)]
+struct PricesOnDay {
+    day_start: String,
+    product_ids: Vec<i64>,
 }
 
 #[derive(Deserialize)]

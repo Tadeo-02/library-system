@@ -1,9 +1,11 @@
 <script lang="ts">
 	import {
 		api,
+		dayStartUtc,
 		isShortStockError,
 		newRequestId,
 		SHORT_STOCK,
+		today,
 		type Payment,
 		type Product,
 		type Sale
@@ -36,14 +38,57 @@
 
 	const methods = Object.entries(paymentLabels) as [Payment, string][];
 
-	const sub = $derived(subtotal(cart));
+	// A fair sale, loaded later from its sheet (sales rules 17 to 21): it counts on the fair's day and takes
+	// that day's prices. The mode stays on for the next sale, to load a whole sheet.
+	let fair = $state(false);
+	let fairDay = $state('');
+	/** The prices of `day`, for the screen. Only an answer for the day shown now is kept. */
+	let dayPrices = $state.raw<{ day: string; prices: Record<number, number> }>({
+		day: '',
+		prices: {}
+	});
+	$effect(() => {
+		const ids = cart.map((l) => l.product.id);
+		const day = fairDay;
+		if (!fair || !day || !ids.length) return;
+		api
+			.pricesOnDay(dayStartUtc(day), ids)
+			.then((list) => {
+				if (day !== fairDay) return;
+				dayPrices = {
+					day,
+					prices: Object.fromEntries(list.map((p) => [p.product_id, p.price_cents]))
+				};
+			})
+			.catch((e) => {
+				if (day === fairDay) error = String(e);
+			});
+	});
+	/** Every line has its price of the fair's day: until then the total isn't the one the sale will take. */
+	const pricesReady = $derived(
+		!fair ||
+			(!!fairDay &&
+				dayPrices.day === fairDay &&
+				cart.every((l) => dayPrices.prices[l.product.id] !== undefined))
+	);
+	/** The cart with the prices the sale will take. */
+	const priced = $derived(
+		fair && pricesReady
+			? cart.map((l) => ({
+					...l,
+					product: { ...l.product, price_cents: dayPrices.prices[l.product.id] }
+				}))
+			: cart
+	);
+
+	const sub = $derived(subtotal(priced));
 	const discountCents = $derived(discount.trim() ? parseCents(discount) : 0);
 	const total = $derived(sub - (discountCents ?? 0));
 	const short = $derived(shortLines(cart));
 	// One id per sale attempt: sending the same sale again (F12 pressed twice) reuses the id, and the
 	// sale is saved once. A change to the cart, discount or payment makes a new sale with a new id.
 	const requestId = $derived.by(() => {
-		void JSON.stringify([cart, discount, payment]);
+		void JSON.stringify([cart, discount, payment, fair, fairDay]);
 		return newRequestId();
 	});
 	// A change to the sale is a new sale: the question goes away.
@@ -96,16 +141,29 @@
 			error = 'El descuento no es un monto válido';
 			return;
 		}
+		const items = cart.map((l) => ({ product_id: l.product.id, qty: l.qty }));
+		if (fair && (!fairDay || fairDay > today())) {
+			error = 'Elegir el día de la feria: hoy o un día anterior.';
+			return;
+		}
 		try {
-			lastSale = await api.createSale(
-				{
-					items: cart.map((l) => ({ product_id: l.product.id, qty: l.qty })),
-					payment_method: payment,
-					discount_cents: discountCents,
-					request_id: requestId
-				},
-				allowShort
-			);
+			lastSale = fair
+				? await api.createLateSale({
+						day_start: dayStartUtc(fairDay),
+						items,
+						payment_method: payment,
+						discount_cents: discountCents,
+						request_id: requestId
+					})
+				: await api.createSale(
+						{
+							items,
+							payment_method: payment,
+							discount_cents: discountCents,
+							request_id: requestId
+						},
+						allowShort
+					);
 			cart = [];
 			last = null;
 			discount = '';
@@ -120,7 +178,7 @@
 	function onkeydown(e: KeyboardEvent) {
 		// Hidden under the lock screen: the cart waits as it is (access rule 5).
 		if (session.locked) return;
-		if (e.key === 'F12' && cart.length) {
+		if (e.key === 'F12' && cart.length && pricesReady) {
 			e.preventDefault();
 			complete(askShort);
 		} else if (e.key === 'Escape' && askShort) {
@@ -164,7 +222,9 @@
 		{/if}
 		{#if lastSale}
 			<p class="ok" role="status">
-				{lastSale.pending ? 'Venta guardada, por enviar' : `Venta #${lastSale.id} guardada`}:
+				{lastSale.pending
+					? 'Venta guardada, por enviar'
+					: `${fair ? 'Venta de feria' : 'Venta'} #${lastSale.id} guardada`}:
 				{formatCents(lastSale.total_cents)} ({paymentLabels[lastSale.payment_method]}).
 			</p>
 		{/if}
@@ -231,7 +291,7 @@
 				</tr>
 			</thead>
 			<tbody>
-				{#each cart as l (l.product.id)}
+				{#each priced as l (l.product.id)}
 					<tr class:selected={last?.id === l.product.id}>
 						<td class="code">{l.product.isbn ?? l.product.barcode ?? l.product.sku ?? ''}</td>
 						<td>
@@ -272,14 +332,33 @@
 		{#if short.length}
 			<p class="warn short">
 				No alcanza el stock de {short.map((l) => l.product.title).join(', ')}.
-				{online
-					? 'Si el producto está en la mano, se puede vender igual.'
-					: 'Bajar la cantidad para completar la venta.'}
+				{fair
+					? 'Al cargar la venta de feria, la app agrega lo que falta con un ajuste automático.'
+					: online
+						? 'Si el producto está en la mano, se puede vender igual.'
+						: 'Bajar la cantidad para completar la venta.'}
 			</p>
 		{/if}
 	</section>
 
 	<aside class="pay">
+		<div class="block fair" class:on={fair}>
+			<label>
+				<input type="checkbox" bind:checked={fair} />
+				<span class="label">Venta de feria</span>
+			</label>
+			{#if fair}
+				<label class="line">
+					<span class="label">Día de la feria</span>
+					<input type="date" bind:value={fairDay} max={today()} />
+				</label>
+				<p class="muted">
+					{fairDay
+						? 'Cuenta en ese día y lleva los precios que había al empezar ese día.'
+						: 'Elegir el día de la feria para ver sus precios.'}
+				</p>
+			{/if}
+		</div>
 		<div class="block">
 			<div class="line">
 				<span class="label">Subtotal</span><span class="sub">{formatCents(sub)}</span>
@@ -305,7 +384,7 @@
 			<output class="big">{formatCents(Math.max(total, 0))}</output>
 			<button
 				class="primary charge"
-				disabled={!cart.length || (short.length > 0 && !online)}
+				disabled={!cart.length || !pricesReady || (short.length > 0 && !online && !fair)}
 				onclick={() => complete()}
 			>
 				Completar venta <kbd>F12</kbd>
@@ -315,6 +394,17 @@
 </div>
 
 <style>
+	.fair.on {
+		background: var(--yellow-tint);
+	}
+	.fair label {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+	.fair p {
+		margin: 6px 0 0;
+	}
 	.sale {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) 360px;
