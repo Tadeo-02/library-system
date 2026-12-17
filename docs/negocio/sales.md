@@ -32,15 +32,19 @@
     can be mixed. With cash and `other`, the clerk types the `other` part. (Owner, 2026-12-17.) The second method
     and its amount are `sales.second_payment_method` and `second_payment_cents`; `payment_method` paid the rest. On
     the screen Vender it is the button "Dividir pago".
-
-## Not built yet
-
 11. There are no surcharges (no extra for card, no cash discount built in).
 12. **Returning part of a sale.** A customer can return one or more items of a sale, and the rest of the sale
     stays. Voiding the whole sale (rule 7) is still possible. A return gives back the stock of the returned
     items only (`reason = 'return'`, same `sale_id`), never more than was sold, and never deletes the sale.
     (Owner, 2026-12-16.) After a partial return, voiding the sale gives back only what is still out: the stock
     and the money not returned yet. (Owner, 2026-12-16.)
+    - The money of a return comes off the day the return was made, not the day of the sale. The screen Ventas
+      shows it as "Devoluciones". Voiding still takes the sale off its own day, less what was returned before:
+      that part already came off on its day. (Owner, 2026-12-17.)
+    - A sale with everything returned shows "Devuelta" and can't be voided or returned again. (Owner,
+      2026-12-17.)
+    - Each return is a row in `sale_returns`, with its lines in `sale_return_items`. The sale and its lines don't
+      change.
 13. Money for a return goes back by the same method the sale was paid with. (Owner, 2026-12-16.) If the sale
     used two methods, all of it goes back by one of them, picked at the time of the return. The app only records
     the method; it doesn't check it against cash in the drawer. (Owner, 2026-12-16.)
@@ -95,7 +99,7 @@ Built on the screen Vender, option "Venta de feria". `sales.sold_at` is when the
 day, never later than when it was loaded) and `created_at` is when it was loaded. The screen sends when the day
 started here in UTC, because the server's clock may be in another time zone.
 
-## Discount on the whole sale (built, except returns: rule 12)
+## Discount on the whole sale (built)
 
 22. The sale discount is spread over the lines by the same percentage: each line's share is
     `discount × line total ÷ subtotal`. The line total is what is left after the line's own discount (rule 9), so

@@ -289,6 +289,8 @@ fn as_sale(s: &SentSale) -> Sale {
         .items
         .iter()
         .map(|it| SaleItem {
+            id: 0,
+            returned_qty: 0,
             product_id: it.product_id,
             title: it.title.clone(),
             qty: it.qty,
@@ -306,6 +308,7 @@ fn as_sale(s: &SentSale) -> Sale {
         subtotal_cents: subtotal,
         discount_cents: s.discount_cents,
         total_cents: subtotal - s.discount_cents,
+        returned_cents: 0,
         note: s.note.clone(),
         sold_at: s.sold_at.clone(),
         created_at: s.sold_at.clone(),

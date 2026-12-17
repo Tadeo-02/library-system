@@ -130,9 +130,13 @@ export interface PreviewLine {
 }
 
 export interface SaleItem {
+	/** The line's own number, to return it. */
+	id: number;
 	product_id: number;
 	title: string;
 	qty: number;
+	/** Units that came back. */
+	returned_qty: number;
 	unit_price_cents: number;
 	/** Off the whole line. */
 	discount_cents: number;
@@ -155,6 +159,8 @@ export interface Sale {
 	subtotal_cents: number;
 	discount_cents: number;
 	total_cents: number;
+	/** Given back in returns. `total_cents` doesn't change. */
+	returned_cents: number;
 	note: string | null;
 	/** When the sale really happened: it counts on this day. */
 	sold_at: string;
@@ -163,6 +169,23 @@ export interface Sale {
 	items: SaleItem[];
 	/** Online mode: still in this PC's queue ("Por enviar"). It has no number yet: `id` is 0. */
 	pending: boolean;
+}
+
+/** Units of a sale to give back (sales rules 12 and 13). */
+export interface NewReturn {
+	sale_id: number;
+	items: { item_id: number; qty: number }[];
+	payment_method: Payment;
+}
+
+/** A return, on the day it was made. */
+export interface SaleReturn {
+	id: number;
+	sale_id: number;
+	payment_method: Payment;
+	total_cents: number;
+	created_at: string;
+	items: { title: string; qty: number; amount_cents: number }[];
 }
 
 export interface NewSaleItem {
@@ -356,6 +379,12 @@ export const api = {
 		}),
 	voidSale: (id: number) => call<Sale>('void_sale', { id }),
 	salesForDay: (day: string) => call<Sale[]>('sales_for_day', { day }),
+	/** The money a return would give back. Saves nothing. */
+	previewReturn: (r: NewReturn) =>
+		call<{ total_cents: number }>('preview_return', { new_return: r }),
+	createReturn: (r: NewReturn) => call<Sale>('create_return', { new_return: r }),
+	/** Returns made that day, whatever the day of their sale. */
+	returnsForDay: (day: string) => call<SaleReturn[]>('returns_for_day', { day }),
 	recentSales: () => call<Sale[]>('recent_sales'),
 	priceHistory: () => call<PriceBatch[]>('price_history'),
 	previewPriceUndo: (id: number) => call<PriceUndoLine[]>('preview_price_undo', { id }),

@@ -25,7 +25,7 @@ guardaron en otro lado.
 
 ## Si la app no funciona pero hace falta ver los datos
 
-En Copias, **Exportar planillas** guarda productos, ventas, stock y precios en archivos que abren en Excel o
+En Copias, **Exportar planillas** guarda productos, ventas, devoluciones, stock y precios en archivos que abren en Excel o
 LibreOffice. Sirve hacerlo una vez por mes: es la lista de precios y stock para trabajar a mano. Las planillas son solo
 para leer. Para recuperar los datos en la app se usan las copias.
 

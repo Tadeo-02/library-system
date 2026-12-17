@@ -1,19 +1,23 @@
 <script lang="ts">
-	import { api, loadedLater, localTime, today, type Sale } from '#lib/api.ts';
-	import { paymentText } from '#lib/labels.ts';
+	import { api, loadedLater, localTime, today, type Sale, type SaleReturn } from '#lib/api.ts';
+	import { paymentLabels, paymentText } from '#lib/labels.ts';
 	import { formatCents } from '#lib/money.ts';
+	import ReturnForm from '#lib/ReturnForm.svelte';
+	import { dayTotals, fullyReturned, itemsText } from '#lib/returns.ts';
 
 	let day = $state(today());
 	let sales = $state<Sale[]>([]);
+	let returns = $state<SaleReturn[]>([]);
+	let returning = $state<number | null>(null);
 	let confirming = $state<number | null>(null);
 	let error = $state('');
 
 	const completed = $derived(sales.filter((s) => s.status === 'completed'));
-	const dayTotal = $derived(completed.reduce((t, s) => t + s.total_cents, 0));
+	const money = $derived(dayTotals(sales, returns));
 
 	async function load() {
 		try {
-			sales = await api.salesForDay(day);
+			[sales, returns] = await Promise.all([api.salesForDay(day), api.returnsForDay(day)]);
 			error = '';
 		} catch (e) {
 			error = String(e);
@@ -22,6 +26,7 @@
 
 	$effect(() => {
 		void day;
+		returning = null;
 		load();
 	});
 
@@ -48,9 +53,15 @@
 			<span class="label">Ventas</span>
 			<strong>{completed.length}</strong>
 		</div>
+		{#if returns.length}
+			<div class="fig">
+				<span class="label">Devoluciones</span>
+				<strong>−{formatCents(money.returned)}</strong>
+			</div>
+		{/if}
 		<div class="fig total">
 			<span class="label">Total del día</span>
-			<strong>{formatCents(dayTotal)}</strong>
+			<strong>{formatCents(money.total)}</strong>
 		</div>
 	</div>
 
@@ -74,7 +85,7 @@
 							{localTime(s.sold_at)}
 						{/if}
 					</td>
-					<td>{s.items.map((i) => `${i.qty} × ${i.title}`).join(', ')}</td>
+					<td>{itemsText(s)}</td>
 					<td>{paymentText(s)}</td>
 					<td class="num">{formatCents(s.total_cents)}</td>
 					<td class="num actions">
@@ -82,19 +93,58 @@
 							<span class="stamp">Por enviar</span>
 						{:else if s.status === 'voided'}
 							<span class="stamp">Anulada</span>
+						{:else if fullyReturned(s)}
+							<span class="stamp">Devuelta</span>
 						{:else if confirming === s.id}
 							<button class="danger small" onclick={() => voidSale(s.id)}>Sí, anular</button>
 							<button class="secondary small" onclick={() => (confirming = null)}>No</button>
 						{:else}
+							<button class="secondary small" onclick={() => (returning = s.id)}>Devolver</button>
 							<button class="secondary small" onclick={() => (confirming = s.id)}>Anular</button>
 						{/if}
 					</td>
 				</tr>
+				{#if returning === s.id}
+					<tr>
+						<td colspan="6">
+							<ReturnForm
+								sale={s}
+								ondone={() => {
+									returning = null;
+									load();
+								}}
+								oncancel={() => (returning = null)}
+							/>
+						</td>
+					</tr>
+				{/if}
 			{:else}
 				<tr><td colspan="6" class="empty">No hay ventas este día.</td></tr>
 			{/each}
 		</tbody>
 	</table>
+
+	{#if returns.length}
+		<h2>Devoluciones del día</h2>
+		<table>
+			<thead>
+				<tr>
+					<th>Hora</th><th>Venta</th><th>Productos</th><th>Medio</th><th class="num">Devuelto</th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each returns as r (r.id)}
+					<tr>
+						<td>{localTime(r.created_at)}</td>
+						<td class="code">#{r.sale_id}</td>
+						<td>{r.items.map((i) => `${i.qty} × ${i.title}`).join(', ')}</td>
+						<td>{paymentLabels[r.payment_method]}</td>
+						<td class="num">−{formatCents(r.total_cents)}</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	{/if}
 </div>
 
 <style>
@@ -137,6 +187,7 @@
 	.actions,
 	.id {
 		width: 1%;
+		white-space: nowrap;
 	}
 	.actions button + button {
 		margin-left: 4px;
