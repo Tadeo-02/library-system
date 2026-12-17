@@ -61,6 +61,9 @@ pub struct Sale {
     pub discount_cents: i64,
     pub total_cents: i64,
     pub note: Option<String>,
+    /// When the sale really happened. It counts on this day (rule 8, and rule 26 for offline sales).
+    pub sold_at: String,
+    /// When it was saved here. Later than `sold_at` for a sale made offline.
     pub created_at: String,
     pub items: Vec<SaleItem>,
 }
@@ -121,8 +124,8 @@ pub fn create(conn: &Connection, s: NewSale) -> Result<Sale> {
         ));
     }
     tx.execute(
-        "INSERT INTO sales (payment_method, subtotal_cents, discount_cents, total_cents, note, request_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO sales (payment_method, subtotal_cents, discount_cents, total_cents, note, request_id, sold_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now'))",
         params![
             s.payment_method.as_str(),
             subtotal,
@@ -142,6 +145,219 @@ pub fn create(conn: &Connection, s: NewSale) -> Result<Sale> {
         tx.execute(
             "INSERT INTO stock_movements (product_id, qty_delta, reason, sale_id) VALUES (?1, ?2, 'sale', ?3)",
             params![p.id, -qty, sale_id],
+        )?;
+    }
+    tx.commit()?;
+    get(conn, sale_id)
+}
+
+/// One line of a sale made on a PC in online mode, with the title and price the PC had then.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SentSaleItem {
+    pub product_id: i64,
+    pub title: String,
+    pub qty: i64,
+    pub unit_price_cents: i64,
+}
+
+/// A sale a PC in online mode made from its own copy, and sends from its queue when it has a connection.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SentSale {
+    pub request_id: String,
+    /// When the PC made the sale, by its clock, in UTC (`YYYY-MM-DD HH:MM:SS`).
+    pub sold_at: String,
+    /// When the PC sent it, by the same clock. The server compares it with its own to correct `sold_at`.
+    pub sent_at: String,
+    pub items: Vec<SentSaleItem>,
+    pub payment_method: Payment,
+    #[serde(default)]
+    pub discount_cents: i64,
+    pub note: Option<String>,
+}
+
+/// Check a sale before the PC puts it in its queue, and again when the server gets it: the same checks on
+/// both sides, so a sale the PC queued is only refused for what the PC can't know (a product the server
+/// doesn't have). Returns the subtotal.
+pub fn check_sent(s: &SentSale) -> Result<i64> {
+    if !is_uuid(s.request_id.trim()) {
+        return Err(Error::Invalid(
+            "El identificador de la venta no es válido".into(),
+        ));
+    }
+    if s.items.is_empty() {
+        return Err(Error::Invalid("La venta no tiene productos".into()));
+    }
+    let mut subtotal: i64 = 0;
+    let mut units: i64 = 0;
+    for it in &s.items {
+        if it.qty <= 0 {
+            return Err(Error::Invalid("La cantidad tiene que ser 1 o más".into()));
+        }
+        if it.unit_price_cents < 0 {
+            return Err(Error::Invalid("Un precio no puede ser negativo".into()));
+        }
+        // Every unit counted too: stock rule 10 adds them up per product.
+        (subtotal, units) = it
+            .unit_price_cents
+            .checked_mul(it.qty)
+            .and_then(|l| subtotal.checked_add(l))
+            .zip(units.checked_add(it.qty))
+            .ok_or_else(|| Error::Invalid("La venta es demasiado grande".into()))?;
+    }
+    if s.discount_cents < 0 || s.discount_cents > subtotal {
+        return Err(Error::Invalid(
+            "El descuento tiene que estar entre 0 y el subtotal".into(),
+        ));
+    }
+    if !is_datetime(&s.sold_at) || !is_datetime(&s.sent_at) {
+        return Err(Error::Invalid("La hora de la venta no es válida".into()));
+    }
+    Ok(subtotal)
+}
+
+/// `YYYY-MM-DD HH:MM:SS`, a real date and time.
+fn is_datetime(t: &str) -> bool {
+    let b = t.as_bytes();
+    let shape = b.len() == 19
+        && b.iter().enumerate().all(|(i, c)| match i {
+            4 | 7 => *c == b'-',
+            10 => *c == b' ',
+            13 | 16 => *c == b':',
+            _ => c.is_ascii_digit(),
+        });
+    if !shape {
+        return false;
+    }
+    let n = |from: usize, to: usize| t[from..to].parse::<u32>().unwrap_or(u32::MAX);
+    let (year, month, day) = (n(0, 4), n(5, 7), n(8, 10));
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    // Past 2099 is a broken clock, and SQLite's date math stops at 9999.
+    (2000..=2099).contains(&year)
+        && (1..=days).contains(&day)
+        && n(11, 13) < 24
+        && n(14, 16) < 60
+        && n(17, 19) < 60
+}
+
+/// A UUID as the screen makes it: 36 characters, hex digits and dashes in the usual places.
+fn is_uuid(id: &str) -> bool {
+    id.len() == 36
+        && id.bytes().enumerate().all(|(i, c)| match i {
+            8 | 13 | 18 | 23 => c == b'-',
+            _ => c.is_ascii_hexdigit(),
+        })
+}
+
+/// Note of the movement that adds the stock an offline sale found missing (stock rule 11).
+pub const OFFLINE_SHORT_NOTE: &str = "Venta sin conexión: faltaba stock";
+
+/// Save a sale a PC made in online mode, maybe without a connection. Used by the server.
+///
+/// The sale already happened, so it is never refused for stock (sales rule 16): if stock is short, an
+/// `auto_adjustment` adds what is missing first (stock rules 10 and 11). Titles and prices are the PC's
+/// (rule 4). It counts on the day the PC made it (rule 26). The same `request_id` again returns the sale
+/// already saved, as it is now.
+pub fn record_sent(conn: &Connection, s: SentSale) -> Result<Sale> {
+    // Upper or lower case, the same UUID is the same sale.
+    let request_id = s.request_id.trim().to_ascii_lowercase();
+    let tx = conn.unchecked_transaction()?;
+    // Already saved first: a sale sent again after a lost answer is never checked again, so a change on
+    // the PC since (its clock, say) can't turn it into a problem.
+    let saved: Option<i64> = tx
+        .query_row(
+            "SELECT id FROM sales WHERE request_id = ?1",
+            [&request_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(id) = saved {
+        drop(tx);
+        return get(conn, id);
+    }
+    let subtotal = check_sent(&s)?;
+    // The PC's clock may be off: move the sale by the difference between its clock and ours. Less than
+    // a minute is the trip over the network, not the clock. It can never be later than now (rule 26).
+    // A sale later than its sending means the PC's clock was moved back in between: it takes the sending
+    // time, because it can't be refused for that (rule 27).
+    let (sold_at, now): (String, String) = tx.query_row(
+        "WITH d (secs) AS (SELECT CAST(strftime('%s', 'now') AS INTEGER) - CAST(strftime('%s', ?2) AS INTEGER))
+         SELECT datetime(min(?1, ?2), (CASE WHEN abs(secs) < 60 THEN 0 ELSE secs END) || ' seconds'),
+                datetime('now')
+           FROM d",
+        [s.sold_at.as_str(), s.sent_at.as_str()],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let sold_at = sold_at.min(now);
+    tx.execute(
+        "INSERT INTO sales (payment_method, subtotal_cents, discount_cents, total_cents, note, request_id, sold_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            s.payment_method.as_str(),
+            subtotal,
+            s.discount_cents,
+            subtotal - s.discount_cents,
+            s.note.as_deref().filter(|n| !n.trim().is_empty()),
+            request_id,
+            sold_at
+        ],
+    )?;
+    let sale_id = tx.last_insert_rowid();
+    // Stock first, per product: the same product twice in the sale counts together.
+    let mut seen = Vec::new();
+    for it in &s.items {
+        if seen.contains(&it.product_id) {
+            continue;
+        }
+        seen.push(it.product_id);
+        let p = products::get(&tx, it.product_id).map_err(|e| match e {
+            Error::NotFound => Error::Invalid(format!(
+                "La venta tiene un producto que no está en el catálogo (#{})",
+                it.product_id
+            )),
+            e => e,
+        })?;
+        let wanted = s
+            .items
+            .iter()
+            .filter(|o| o.product_id == p.id)
+            .try_fold(0i64, |sum, o| sum.checked_add(o.qty))
+            .ok_or_else(|| Error::Invalid("La cantidad de la venta es demasiado grande".into()))?;
+        if wanted > p.stock_qty {
+            tx.execute(
+                "INSERT INTO stock_movements (product_id, qty_delta, reason, sale_id, note, created_at)
+                 VALUES (?1, ?2, 'auto_adjustment', ?3, ?4, ?5)",
+                params![p.id, wanted - p.stock_qty, sale_id, OFFLINE_SHORT_NOTE, sold_at],
+            )?;
+        }
+    }
+    for it in &s.items {
+        let title = match it.title.trim() {
+            "" => products::get(&tx, it.product_id)?.title,
+            t => t.to_string(),
+        };
+        tx.execute(
+            "INSERT INTO sale_items (sale_id, product_id, title, qty, unit_price_cents, line_total_cents)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                sale_id,
+                it.product_id,
+                title,
+                it.qty,
+                it.unit_price_cents,
+                it.unit_price_cents * it.qty
+            ],
+        )?;
+        tx.execute(
+            "INSERT INTO stock_movements (product_id, qty_delta, reason, sale_id, created_at)
+             VALUES (?1, ?2, 'sale', ?3, ?4)",
+            params![it.product_id, -it.qty, sale_id, sold_at],
         )?;
     }
     tx.commit()?;
@@ -172,7 +388,8 @@ pub fn void(conn: &Connection, id: i64) -> Result<Sale> {
 pub fn get(conn: &Connection, id: i64) -> Result<Sale> {
     let mut sale = conn
         .query_row(
-            "SELECT id, status, payment_method, subtotal_cents, discount_cents, total_cents, note, created_at
+            "SELECT id, status, payment_method, subtotal_cents, discount_cents, total_cents, note,
+                    coalesce(sold_at, created_at), created_at
                FROM sales WHERE id = ?1",
             [id],
             |r| {
@@ -184,7 +401,8 @@ pub fn get(conn: &Connection, id: i64) -> Result<Sale> {
                     discount_cents: r.get(4)?,
                     total_cents: r.get(5)?,
                     note: r.get(6)?,
-                    created_at: r.get(7)?,
+                    sold_at: r.get(7)?,
+                    created_at: r.get(8)?,
                     items: vec![],
                 })
             },
@@ -212,7 +430,10 @@ pub fn get(conn: &Connection, id: i64) -> Result<Sale> {
 /// Sales on one local day (YYYY-MM-DD), newest first.
 pub fn list_for_day(conn: &Connection, day: &str) -> Result<Vec<Sale>> {
     let ids: Vec<i64> = conn
-        .prepare("SELECT id FROM sales WHERE date(created_at, 'localtime') = ?1 ORDER BY id DESC")?
+        .prepare(
+            "SELECT id FROM sales WHERE date(coalesce(sold_at, created_at), 'localtime') = ?1
+          ORDER BY coalesce(sold_at, created_at) DESC, id DESC",
+        )?
         .query_map([day], |r| r.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     ids.into_iter().map(|id| get(conn, id)).collect()
@@ -331,6 +552,243 @@ mod tests {
         assert!(create(&conn, sale(&[(a.id, 0)], 0)).is_err());
         assert!(create(&conn, sale(&[(a.id, 1)], 500)).is_err());
         assert!(create(&conn, sale(&[(a.id, 1)], -1)).is_err());
+    }
+
+    const R1: &str = "7f1c2e0a-0d3b-4b8e-9a51-2f6c1d9e4b10";
+    const R2: &str = "0b6a1f3e-52c4-4d7a-8e90-c13f5a2d7e64";
+
+    /// SQLite's `datetime('now', <modifier>)`, the same clock the server reads.
+    fn utc(modifier: &str) -> String {
+        Connection::open_in_memory()
+            .unwrap()
+            .query_row("SELECT datetime('now', ?1)", [modifier], |r| r.get(0))
+            .unwrap()
+    }
+
+    /// A sale sent now by a PC whose clock is right. `r1` and `r2` stand for two UUIDs.
+    fn sent(request_id: &str, sold_at: &str, items: &[(i64, i64, i64)]) -> SentSale {
+        let request_id = match request_id {
+            "r1" => R1,
+            "r2" => R2,
+            other => other,
+        };
+        SentSale {
+            request_id: request_id.into(),
+            sold_at: sold_at.into(),
+            sent_at: utc("+0 seconds"),
+            items: items
+                .iter()
+                .map(|&(product_id, qty, unit_price_cents)| SentSaleItem {
+                    product_id,
+                    title: "Como la PC lo vio".into(),
+                    qty,
+                    unit_price_cents,
+                })
+                .collect(),
+            payment_method: Payment::Card,
+            discount_cents: 0,
+            note: None,
+        }
+    }
+
+    #[test]
+    fn sent_sale_keeps_the_pcs_prices_titles_and_time() {
+        let conn = open_in_memory().unwrap();
+        let a = create_product(&conn, &comic("A", "1", 499, 5)).unwrap();
+        let s = record_sent(&conn, sent("r1", "2026-12-10 22:50:00", &[(a.id, 2, 450)])).unwrap();
+        assert_eq!((s.subtotal_cents, s.total_cents), (900, 900));
+        assert_eq!(s.items[0].title, "Como la PC lo vio");
+        assert_eq!(s.items[0].unit_price_cents, 450);
+        assert_eq!(s.sold_at, "2026-12-10 22:50:00");
+        assert!(s.created_at > s.sold_at);
+        assert_eq!(get_product(&conn, a.id).unwrap().stock_qty, 3);
+        // It counts on the day it was made, in local time (rule 26).
+        let day: String = conn
+            .query_row("SELECT date('2026-12-10 22:50:00', 'localtime')", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(list_for_day(&conn, &day).unwrap()[0].id, s.id);
+        // Its stock movement carries the same time.
+        let m = crate::stock::movements(&conn, a.id, 1).unwrap();
+        assert_eq!(m[0].created_at, "2026-12-10 22:50:00");
+    }
+
+    #[test]
+    fn sent_sale_with_short_stock_adds_an_auto_adjustment_first() {
+        let conn = open_in_memory().unwrap();
+        let a = create_product(&conn, &comic("A", "1", 499, 1)).unwrap();
+        let b = create_product(&conn, &comic("B", "1", 1000, 4)).unwrap();
+        let s = record_sent(
+            &conn,
+            sent(
+                "r1",
+                "2026-12-10 12:00:00",
+                &[(a.id, 2, 499), (a.id, 1, 499), (b.id, 1, 1000)],
+            ),
+        )
+        .unwrap();
+        assert_eq!(get_product(&conn, a.id).unwrap().stock_qty, 0);
+        assert_eq!(get_product(&conn, b.id).unwrap().stock_qty, 3);
+        let m = crate::stock::movements(&conn, a.id, 10).unwrap();
+        let auto: Vec<_> = m.iter().filter(|m| m.reason == "auto_adjustment").collect();
+        assert_eq!(auto.len(), 1);
+        assert_eq!(auto[0].qty_delta, 2);
+        assert_eq!(auto[0].sale_id, Some(s.id));
+        assert_eq!(auto[0].note.as_deref(), Some(OFFLINE_SHORT_NOTE));
+        // Only the short product gets one.
+        let m = crate::stock::movements(&conn, b.id, 10).unwrap();
+        assert!(m.iter().all(|m| m.reason != "auto_adjustment"));
+        // It can't be undone by hand (stock rule 11), and it isn't in the hand-typed history.
+        assert!(matches!(
+            crate::stock::undo(&conn, auto[0].id),
+            Err(Error::NotFound)
+        ));
+        assert!(crate::stock::history(&conn, 50).unwrap().is_empty());
+        // Voiding gives back what the sale took, as usual.
+        void(&conn, s.id).unwrap();
+        assert_eq!(get_product(&conn, a.id).unwrap().stock_qty, 3);
+    }
+
+    #[test]
+    fn sent_sale_is_saved_once() {
+        let conn = open_in_memory().unwrap();
+        let a = create_product(&conn, &comic("A", "1", 499, 5)).unwrap();
+        let first =
+            record_sent(&conn, sent("r1", "2026-12-10 12:00:00", &[(a.id, 1, 499)])).unwrap();
+        void(&conn, first.id).unwrap();
+        let again =
+            record_sent(&conn, sent("r1", "2026-12-10 12:00:00", &[(a.id, 1, 499)])).unwrap();
+        assert_eq!((again.id, again.status.as_str()), (first.id, "voided"));
+        assert_eq!(get_product(&conn, a.id).unwrap().stock_qty, 5);
+    }
+
+    #[test]
+    fn sent_sale_time_is_moved_by_the_pcs_clock_error() {
+        let conn = open_in_memory().unwrap();
+        let a = create_product(&conn, &comic("A", "1", 499, 5)).unwrap();
+        // The PC's clock is 2 hours ahead. It sold 10 minutes before sending, by its own clock.
+        let s = record_sent(
+            &conn,
+            SentSale {
+                sent_at: utc("+2 hours"),
+                ..sent("r1", &utc("+110 minutes"), &[(a.id, 1, 499)])
+            },
+        )
+        .unwrap();
+        let ten_minutes_ago = utc("-10 minutes");
+        assert!(
+            s.sold_at >= utc("-11 minutes") && s.sold_at <= ten_minutes_ago,
+            "{}",
+            s.sold_at
+        );
+        // 3 hours behind works the same way.
+        let s = record_sent(
+            &conn,
+            SentSale {
+                sent_at: utc("-3 hours"),
+                ..sent("r2", &utc("-200 minutes"), &[(a.id, 1, 499)])
+            },
+        )
+        .unwrap();
+        assert!(
+            s.sold_at >= utc("-21 minutes") && s.sold_at <= utc("-20 minutes"),
+            "{}",
+            s.sold_at
+        );
+    }
+
+    #[test]
+    fn a_clock_moved_back_before_sending_never_makes_a_problem() {
+        let conn = open_in_memory().unwrap();
+        let a = create_product(&conn, &comic("A", "1", 499, 5)).unwrap();
+        // Sold by a clock a day ahead, then the clock was fixed before sending.
+        let s = record_sent(&conn, sent("r1", &utc("+1 day"), &[(a.id, 1, 499)])).unwrap();
+        assert!(s.sold_at <= utc("+0 seconds"));
+        // The answer got lost; sent again later, with the id in upper case and a sending time that no
+        // longer fits: the same sale comes back, nothing is checked or saved again.
+        let again = record_sent(
+            &conn,
+            SentSale {
+                sent_at: "1999-01-01 00:00:00".into(),
+                ..sent(&R1.to_uppercase(), "2026-12-10 12:00:00", &[(a.id, 1, 499)])
+            },
+        )
+        .unwrap();
+        assert_eq!(again.id, s.id);
+        assert_eq!(get_product(&conn, a.id).unwrap().stock_qty, 4);
+    }
+
+    #[test]
+    fn checks_the_time_and_the_id_strictly() {
+        for t in ["2026-12-10 12:00:00", "2024-02-29 23:59:59"] {
+            assert!(is_datetime(t), "{t}");
+        }
+        for t in [
+            "ayer",
+            "2026-12-10T12:00:00",
+            "2026-12-10 12:00",
+            "2025-02-29 12:00:00",
+            "2026-13-01 12:00:00",
+            "2026-04-31 12:00:00",
+            "2026-12-10 24:00:00",
+            "1999-12-31 12:00:00",
+            "2100-01-01 00:00:00",
+            "2026-12-10 12:00:0x",
+        ] {
+            assert!(!is_datetime(t), "{t}");
+        }
+        assert!(is_uuid(R1) && is_uuid(&R1.to_uppercase()));
+        for id in [
+            "",
+            "r1",
+            &R1.replace('-', "x"),
+            &format!("{R1}0"),
+            "7f1c2e0a-0d3b-4b8e-9a51-2f6c1d9e4b1g",
+        ] {
+            assert!(!is_uuid(id), "{id}");
+        }
+    }
+
+    #[test]
+    fn bad_sent_sales_save_nothing() {
+        let conn = open_in_memory().unwrap();
+        let a = create_product(&conn, &comic("A", "1", 499, 5)).unwrap();
+        record_sent(&conn, sent("r1", "2026-12-10 12:00:00", &[(a.id, 1, 499)])).unwrap();
+
+        for bad in [
+            sent("r2", "ayer", &[(a.id, 1, 499)]),
+            sent("not-a-uuid", "2026-12-10 12:00:00", &[(a.id, 1, 499)]),
+            sent("r2", "2026-12-10 12:00:00", &[]),
+            sent("r2", "2026-12-10 12:00:00", &[(a.id, 0, 499)]),
+            sent("r2", "2026-12-10 12:00:00", &[(a.id, 1, -1)]),
+            sent("r2", "2026-12-10 12:00:00", &[(a.id, 1, 499), (999, 1, 10)]),
+            sent("r2", "2026-12-10 12:00:00", &[(a.id, 1, i64::MAX)]).with_qty(2),
+            sent(
+                "r2",
+                "2026-12-10 12:00:00",
+                &[(a.id, i64::MAX, 0), (a.id, i64::MAX, 0)],
+            ),
+            sent(" ", "2026-12-10 12:00:00", &[(a.id, 1, 499)]),
+            SentSale {
+                discount_cents: 500,
+                ..sent("r2", "2026-12-10 12:00:00", &[(a.id, 1, 499)])
+            },
+        ] {
+            assert!(record_sent(&conn, bad).is_err());
+        }
+        assert_eq!(get_product(&conn, a.id).unwrap().stock_qty, 4);
+        let n: i64 = conn
+            .query_row("SELECT COUNT(*) FROM sales", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 1);
+    }
+
+    impl SentSale {
+        fn with_qty(mut self, qty: i64) -> Self {
+            self.items[0].qty = qty;
+            self
+        }
     }
 
     #[test]

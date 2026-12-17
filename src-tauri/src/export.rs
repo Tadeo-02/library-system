@@ -22,7 +22,7 @@ const SHEETS: [(&str, &str, &str); 4] = [
     (
         "ventas.csv",
         "Venta;Fecha;Estado;Pago;Producto;Título;Cantidad;Precio unitario;Total del producto;Descuento de la venta;Total de la venta",
-        "SELECT s.id, datetime(s.created_at, 'localtime'),
+        "SELECT s.id, datetime(coalesce(s.sold_at, s.created_at), 'localtime'),
                 CASE s.status WHEN 'voided' THEN 'Anulada' ELSE 'Completada' END,
                 CASE s.payment_method WHEN 'cash' THEN 'Efectivo' WHEN 'card' THEN 'Tarjeta'
                                       WHEN 'transfer' THEN 'Transferencia' ELSE 'Otro' END,
@@ -39,7 +39,8 @@ const SHEETS: [(&str, &str, &str); 4] = [
         "SELECT m.id, datetime(m.created_at, 'localtime'), m.product_id, p.title, m.qty_delta,
                 CASE m.reason WHEN 'initial' THEN 'Stock inicial' WHEN 'purchase' THEN 'Compra'
                               WHEN 'sale' THEN 'Venta' WHEN 'return' THEN 'Devolución'
-                              WHEN 'loss' THEN 'Pérdida' ELSE 'Ajuste' END,
+                              WHEN 'loss' THEN 'Pérdida' WHEN 'auto_adjustment' THEN 'Ajuste automático'
+                              ELSE 'Ajuste' END,
                 m.sale_id, m.note
            FROM stock_movements m JOIN products p ON p.id = m.product_id ORDER BY m.id",
     ),

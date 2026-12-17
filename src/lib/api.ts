@@ -144,6 +144,9 @@ export interface Sale {
 	discount_cents: number;
 	total_cents: number;
 	note: string | null;
+	/** When the sale really happened: it counts on this day. */
+	sold_at: string;
+	/** When it was saved. Later than `sold_at` for a sale made offline. */
 	created_at: string;
 	items: SaleItem[];
 }

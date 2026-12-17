@@ -39,6 +39,9 @@ Las ventas de la cola viven aparte, en `outbox`, hasta que el servidor las confi
 
 - El stock que se ve y se revisa es el de la copia menos lo que hay en la cola (regla 14 de ventas).
 - Las ventas del día muestran también las de la cola, marcadas "Por enviar".
+- Una venta de la cola no tiene número propio: recibe su número de venta cuando llega al servidor. Mientras tanto
+  se ve como "Por enviar", con hora, productos y total. Si los comprobantes (HU-04) piden un número antes, se
+  agrega ahí. (Dueño, 2026-12-16.)
 
 ### Sincronizar
 
@@ -47,24 +50,37 @@ Cada pocos segundos, y al volver la conexión:
 1. **Mandar la cola**, en orden. Cada venta lleva un `request_id` (UUID). El servidor la guarda una sola vez: si
    llega repetida, devuelve la que ya tenía. Cuando responde, la venta sale de la cola.
 2. **Bajar cambios.** Cada fila del servidor tiene un número de cambio que sube con cada escritura. La PC pide "todo
-   desde el número N" y lo aplica en su copia, en una transacción.
+   desde el número N" y lo aplica en su copia, en una transacción. Las filas ya vienen calculadas: al aplicarlas,
+   los triggers de la PC (stock y precios) no deben volver a correr, o el stock y el historial de precios se
+   duplican.
 
 Si una venta llega al servidor con stock corto, el servidor agrega primero el ajuste de la regla 10 de stock y
 después guarda la venta. Nunca rechaza una venta hecha sin conexión.
 
 ### El servidor
 
-Propuesta de diseño. Se puede cambiar al elegir dónde alojarlo.
+Hecho en la PR 3: `library-server` (`src-tauri/server/`). Usa las mismas funciones del crate `library-db`
+(`src-tauri/db/`, hecho en la PR 2), así las reglas viven en un solo lugar. Los detalles están en
+`server/src/lib.rs`.
 
-Un programa chico en Rust que usa las mismas funciones del crate `library-db` (`src-tauri/db/`, hecho en la PR 2),
-así las reglas viven en un solo lugar.
-
-- `POST /api/<comando>` con los datos en JSON. Responde lo mismo que hoy responde el comando.
-- `GET /api/changes?since=N` para bajar cambios.
-- Cada PC se empareja una vez y recibe un token. El servidor guarda solo el hash.
-- Siempre HTTPS: los datos viajan por internet.
-- La PC manda su versión en cada pedido. Si no coincide, la PC avisa "Actualizar la app". La cola espera: no se
-  pierde nada.
+- `POST /api/<comando>` con los datos en JSON. Responde lo mismo que hoy responde el comando. `create_sale` no: en
+  modo En línea las ventas van por la cola.
+- `POST /api/send_sale`: una venta de la cola, con los títulos, precios y hora de la PC (reglas 16, 26 y 27 de
+  ventas). Si responde 422, es una "venta con problema": no sirve reintentarla.
+- `GET /api/changes?since=N` para bajar cambios. Cada cambio trae la fila como está ahora, o `null` si se borró.
+  `product_tags` y `product_contributors` traen la lista entera de ese producto, para reemplazarla. Si `more` es
+  `true`, hay que seguir pidiendo; la PC aplica todas las páginas en una transacción.
+- Cada respuesta de cambios trae un `epoch`. Un servidor nuevo, armado desde la copia de una PC, tiene otro: la PC
+  que lo ve baja todo de cero.
+- `GET /api/devices`: las PCs emparejadas y cuándo sincronizó cada una (regla 14 de stock).
+- Emparejar (dueño, 2026-12-16): quien administra el servidor corre `library-server pair-code` y recibe un código
+  de un solo uso, válido 15 minutos. La PC lo escribe en Conexión y recibe un token. El servidor guarda solo el
+  hash. Con 5 códigos incorrectos seguidos se anulan todos. `library-server unpair` le saca el acceso a una PC.
+- El servidor habla HTTP común. En internet va siempre detrás de HTTPS (PR 5): los datos viajan por internet.
+- La PC manda su versión en cada pedido. Si no coincide, el servidor responde 426 y la PC avisa "Actualizar la
+  app". La cola espera: no se pierde nada.
+- Una sola conexión a SQLite, con un candado: atiende los pedidos de a uno, así dos escrituras nunca chocan.
+  Con dos PCs sobra. (Dueño, 2026-12-16.)
 
 Dónde se aloja y qué base usa el servidor está sin decidir (ver [preguntas abiertas](negocio/open-questions.md)).
 Lo más simple es SQLite también en el servidor, así el código es el mismo.
@@ -115,13 +131,12 @@ Las PRs 1 a 4 se pueden hacer ya: la app queda en modo Local y el local no nota 
 y `outbox` (PR 4) son migraciones nuevas, cada una con su entrada en `MIGRATIONS` (`src-tauri/db/src/lib.rs`).
 
 En el servidor (PR 3), "el stock nunca baja de cero" lo cuida el código, no la base de datos. Todas las
-escrituras tienen que pasar por las funciones de `db/`, y usar transacciones `BEGIN IMMEDIATE` porque el servidor
-atiende pedidos a la vez.
+escrituras pasan por las funciones de `db/`, y el servidor las hace de a una (ver "El servidor").
 
-| PR                         | Qué                                                                                        | Tamaño  |
-| -------------------------- | ------------------------------------------------------------------------------------------ | ------- |
-| 1. Punto de entrada único  | `handle(nombre, datos)`, `api.ts` pasa por ahí, `sales.request_id`. Todo funciona igual.   | Mediano |
-| 2. `db/` como crate aparte | Las reglas en un crate que después usa el servidor. Sin cambios de comportamiento.         | Chico   |
-| 3. Servidor                | Endpoints, emparejar, tokens, versión, número de cambio, ajuste automático. Con tests.     | Grande  |
-| 4. Modo En línea en la PC  | Ajuste de modo, `outbox`, sincronizar, pantalla Conexión, avisos. Apagado por defecto.     | Grande  |
-| 5. Prender                 | Elegir dónde alojar, HTTPS, guía de instalación, prueba en el local. Cuando haya servidor. | Mediano |
+| PR                         | Qué                                                                                           | Tamaño  |
+| -------------------------- | --------------------------------------------------------------------------------------------- | ------- |
+| 1. Punto de entrada único  | `handle(nombre, datos)`, `api.ts` pasa por ahí, `sales.request_id`. Todo funciona igual.      | Mediano |
+| 2. `db/` como crate aparte | Las reglas en un crate que después usa el servidor. Sin cambios de comportamiento.            | Chico   |
+| 3. Servidor                | Endpoints, emparejar, tokens, versión, número de cambio, ajuste automático. Con tests. Hecho. | Grande  |
+| 4. Modo En línea en la PC  | Ajuste de modo, `outbox`, sincronizar, pantalla Conexión, avisos. Apagado por defecto.        | Grande  |
+| 5. Prender                 | Elegir dónde alojar, HTTPS, guía de instalación, prueba en el local. Cuando haya servidor.    | Mediano |
