@@ -62,6 +62,7 @@ pub fn queue_sale(conn: &Connection, s: NewSale, allow_short: bool) -> Result<Sa
         sent_at: now,
         items,
         payment_method: s.payment_method,
+        second_payment: s.second_payment,
         discount_cents: s.discount_cents,
         note: s.note.filter(|n| !n.trim().is_empty()),
     };
@@ -301,6 +302,7 @@ fn as_sale(s: &SentSale) -> Sale {
         id: 0,
         status: "completed".into(),
         payment_method: s.payment_method.as_str().into(),
+        second_payment: s.second_payment,
         subtotal_cents: subtotal,
         discount_cents: s.discount_cents,
         total_cents: subtotal - s.discount_cents,
@@ -325,7 +327,7 @@ mod tests {
     use super::*;
     use crate::open_in_memory;
     use crate::products::{create, tests::comic};
-    use crate::sales::{NewSaleItem, Payment};
+    use crate::sales::{NewSaleItem, Payment, SecondPayment};
     use serde_json::json;
 
     const R1: &str = "7f1c2e0a-0d3b-4b8e-9a51-2f6c1d9e4b10";
@@ -342,6 +344,7 @@ mod tests {
                 })
                 .collect(),
             payment_method: Payment::Cash,
+            second_payment: None,
             discount_cents: 0,
             note: None,
             request_id: Some(request_id.into()),
@@ -422,6 +425,32 @@ mod tests {
         assert_eq!((s.items[0].discount_cents, s.total_cents), (150, 1350));
         let (_, queued) = next_pending(&conn).unwrap().unwrap();
         assert_eq!(sales::record_sent(&conn, queued).unwrap().total_cents, 1350);
+    }
+
+    #[test]
+    fn a_queued_sale_keeps_its_two_payment_methods() {
+        let conn = open_in_memory().unwrap();
+        let a = create(&conn, &comic("Saga", "1", 1500, 2)).unwrap();
+        let with = |cents| {
+            let second_payment = Some(SecondPayment {
+                method: Payment::Card,
+                cents,
+            });
+            let s = NewSale {
+                second_payment,
+                ..sale(R1, &[(a.id, 1)])
+            };
+            (queue_sale(&conn, s, false), second_payment)
+        };
+        assert!(with(1500).0.is_err());
+        assert_eq!(outbox_rows(&conn), 0);
+        let (queued, second) = with(500);
+        assert_eq!(queued.unwrap().second_payment, second);
+        let (_, sent) = next_pending(&conn).unwrap().unwrap();
+        assert_eq!(
+            sales::record_sent(&conn, sent).unwrap().second_payment,
+            second
+        );
     }
 
     #[test]

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { api, localTime, type ConnectionStatus, type ProblemSale } from '#lib/api.ts';
-	import { count, paymentLabels } from '#lib/labels.ts';
+	import { count, paymentText } from '#lib/labels.ts';
 	import { formatCents } from '#lib/money.ts';
 	import { newPasswordError } from '#lib/lock.ts';
 	import { session } from '#lib/session.svelte.ts';
@@ -164,7 +164,7 @@
 						<tr>
 							<td>{localTime(p.sold_at, true)}</td>
 							<td>{p.items.map((i) => `${i.qty} × ${i.title}`).join(', ')}</td>
-							<td>{paymentLabels[p.payment_method]}</td>
+							<td>{paymentText(p)}</td>
 							<td class="num">{formatCents(p.total_cents)}</td>
 							<td class="warn">{p.problem}</td>
 							<td class="num">

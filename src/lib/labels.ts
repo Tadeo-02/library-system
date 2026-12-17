@@ -1,4 +1,4 @@
-import type { Kind, Payment, PriceMode } from './api.ts';
+import type { Kind, Payment, PriceMode, Sale } from './api.ts';
 import { formatCents } from './money.ts';
 
 // The database keeps short English codes. These are their names on screen.
@@ -11,6 +11,16 @@ export const paymentLabels: Record<Payment, string> = {
 	transfer: 'Transferencia',
 	other: 'Otro'
 };
+
+/** How a sale was paid: "Efectivo", or "Efectivo $ 5.000 + Tarjeta $ 7.000". */
+export function paymentText(
+	s: Pick<Sale, 'payment_method' | 'second_payment' | 'total_cents'>
+): string {
+	const first = paymentLabels[s.payment_method];
+	if (!s.second_payment) return first;
+	const { method, cents } = s.second_payment;
+	return `${first} ${formatCents(s.total_cents - cents)} + ${paymentLabels[method]} ${formatCents(cents)}`;
+}
 
 const reasonLabels: Record<string, string> = {
 	initial: 'Stock inicial',

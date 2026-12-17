@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { api, loadedLater, localDay, localTime, type Sale } from '#lib/api.ts';
-	import { paymentLabels } from '#lib/labels.ts';
+	import { paymentText } from '#lib/labels.ts';
 	import { formatCents } from '#lib/money.ts';
 
 	let sales = $state.raw<Sale[]>([]);
@@ -53,7 +53,7 @@
 					{/if}
 				</td>
 				<td>{s.items.map((i) => `${i.qty} × ${i.title}`).join(', ')}</td>
-				<td>{paymentLabels[s.payment_method]}</td>
+				<td>{paymentText(s)}</td>
 				<td class="num">{formatCents(s.total_cents)}</td>
 				<td class="num actions">
 					{#if s.pending}
