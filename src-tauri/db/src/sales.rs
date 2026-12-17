@@ -1,8 +1,8 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
-use crate::db::products;
 use crate::error::{Error, Result};
+use crate::products;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -230,8 +230,8 @@ pub fn recent(conn: &Connection, limit: u32) -> Result<Vec<Sale>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::open_in_memory;
-    use crate::db::products::{create as create_product, get as get_product, tests::comic};
+    use crate::open_in_memory;
+    use crate::products::{create as create_product, get as get_product, tests::comic};
 
     fn sale(items: &[(i64, i64)], discount: i64) -> NewSale {
         NewSale {

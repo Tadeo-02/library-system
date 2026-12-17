@@ -1,7 +1,9 @@
-//! SQLite access. Every function takes a `&Connection` so tests can use an
-//! in-memory database.
+//! The shop's data and its rules, in SQLite. The app and the server planned in
+//! `docs/arquitectura-2-pcs.md` both use this crate, so the rules live in one place.
+//! Every function takes a `&Connection` so tests can use an in-memory database.
 
 pub mod contributors;
+pub mod error;
 pub mod handle;
 pub mod prices;
 pub mod products;
@@ -17,13 +19,13 @@ use crate::error::{Error, Result};
 /// Ordered schema migrations. The database's `user_version` is the number
 /// applied so far. Only ever append to this list.
 const MIGRATIONS: &[&str] = &[
-    include_str!("../../migrations/0001_init.sql"),
-    include_str!("../../migrations/0002_comic_catalog.sql"),
-    include_str!("../../migrations/0003_spanish_names.sql"),
-    include_str!("../../migrations/0004_undo.sql"),
-    include_str!("../../migrations/0005_merch_categories.sql"),
-    include_str!("../../migrations/0006_internal_codes.sql"),
-    include_str!("../../migrations/0007_sale_request_id.sql"),
+    include_str!("../migrations/0001_init.sql"),
+    include_str!("../migrations/0002_comic_catalog.sql"),
+    include_str!("../migrations/0003_spanish_names.sql"),
+    include_str!("../migrations/0004_undo.sql"),
+    include_str!("../migrations/0005_merch_categories.sql"),
+    include_str!("../migrations/0006_internal_codes.sql"),
+    include_str!("../migrations/0007_sale_request_id.sql"),
 ];
 
 /// Open (or create) the database file and bring its schema up to date.
@@ -44,7 +46,7 @@ pub fn open_in_memory() -> Result<Connection> {
     Ok(conn)
 }
 
-pub(crate) fn prepare(conn: &Connection) -> Result<()> {
+pub fn prepare(conn: &Connection) -> Result<()> {
     migrate(conn, MIGRATIONS.len())?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
     Ok(())
@@ -75,7 +77,7 @@ fn shape(conn: &Connection) -> Result<Vec<String>> {
 }
 
 /// Whether a database was made by this app: it has exactly what its schema version should.
-pub(crate) fn is_ours(conn: &Connection) -> Result<bool> {
+pub fn is_ours(conn: &Connection) -> Result<bool> {
     let version = usize::try_from(schema_version(conn)?).unwrap_or(0);
     if version == 0 || version > MIGRATIONS.len() {
         return Ok(false);

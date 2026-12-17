@@ -17,11 +17,11 @@ reglas están en [stock.md](negocio/stock.md) (10 a 14) y [sales.md](negocio/sal
 ### Qué hay hoy
 
 La pantalla llama a `api.ts`, que llama a un comando de Rust (`src-tauri/src/commands.rs`). Cada comando usa la
-única conexión a SQLite y las funciones de `src-tauri/src/db/`, que guardan todo en transacciones.
+única conexión a SQLite y las funciones del crate `library-db` (`src-tauri/db/`), que guardan todo en transacciones.
 
 ### Un solo punto de entrada
 
-Los comandos pasan por una función `handle(nombre, datos)` (`src-tauri/src/db/handle.rs`, hecho en la PR 1). Las
+Los comandos pasan por una función `handle(nombre, datos)` (`src-tauri/db/src/handle.rs`, hecho en la PR 1). Las
 pantallas no cambian. Las copias, los diálogos de carpetas y las planillas no pasan por `handle`: son de cada PC.
 
 - **Modo Local:** `handle` usa la base local, como hoy.
@@ -56,8 +56,8 @@ después guarda la venta. Nunca rechaza una venta hecha sin conexión.
 
 Propuesta de diseño. Se puede cambiar al elegir dónde alojarlo.
 
-Un programa chico en Rust que usa las mismas funciones de `src-tauri/src/db/`, así las reglas viven en un solo
-lugar. Para eso, `db/` pasa a ser un crate aparte que usan la app y el servidor.
+Un programa chico en Rust que usa las mismas funciones del crate `library-db` (`src-tauri/db/`, hecho en la PR 2),
+así las reglas viven en un solo lugar.
 
 - `POST /api/<comando>` con los datos en JSON. Responde lo mismo que hoy responde el comando.
 - `GET /api/changes?since=N` para bajar cambios.
@@ -112,7 +112,7 @@ búsqueda de `products.rs` corrida con `sqlite3` en la PC de desarrollo. Tardó 
 ## Trabajo, en PRs
 
 Las PRs 1 a 4 se pueden hacer ya: la app queda en modo Local y el local no nota nada. `sales.request_id` (PR 1)
-y `outbox` (PR 4) son migraciones nuevas, cada una con su entrada en `MIGRATIONS` (`src-tauri/src/db/mod.rs`).
+y `outbox` (PR 4) son migraciones nuevas, cada una con su entrada en `MIGRATIONS` (`src-tauri/db/src/lib.rs`).
 
 En el servidor (PR 3), "el stock nunca baja de cero" lo cuida el código, no la base de datos. Todas las
 escrituras tienen que pasar por las funciones de `db/`, y usar transacciones `BEGIN IMMEDIATE` porque el servidor

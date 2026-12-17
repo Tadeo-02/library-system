@@ -216,7 +216,7 @@ export interface BackupMade {
 
 /**
  * Every command that reads or writes the shop's data goes through one entry point in Rust,
- * `handle` (src-tauri/src/db/handle.rs). Arguments are snake_case, as Rust names them.
+ * `handle` (src-tauri/db/src/handle.rs). Arguments are snake_case, as Rust names them.
  */
 function call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
 	return invoke<T>('call', { name, args });

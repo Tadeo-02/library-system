@@ -27,7 +27,7 @@ impl Db {
 }
 
 /// Every command that reads or writes the shop's data goes through `db::handle`: see
-/// `src-tauri/src/db/handle.rs`. `args` is a JSON object with the command's arguments.
+/// `src-tauri/db/src/handle.rs`. `args` is a JSON object with the command's arguments.
 #[tauri::command]
 pub fn call(db: State<Db>, name: String, args: Option<Value>) -> Result<Value> {
     handle(&db.conn(), &name, args.unwrap_or(Value::Null))

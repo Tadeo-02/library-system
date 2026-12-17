@@ -601,7 +601,7 @@ mod tests {
         fs::create_dir_all(b.dir()).unwrap();
         let name = "library-2020-01-01T12-00-00.db";
         let old = Connection::open(b.dir().join(name)).unwrap();
-        old.execute_batch(include_str!("../migrations/0001_init.sql"))
+        old.execute_batch(include_str!("../db/migrations/0001_init.sql"))
             .unwrap();
         old.pragma_update(None, "user_version", 1).unwrap();
         add(&old, "Maus");

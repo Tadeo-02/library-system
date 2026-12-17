@@ -35,7 +35,7 @@ Not found anywhere in the sample: preorder (preventa), release date, age rating,
 
 ## Mapping to our schema
 
-`products` in `src-tauri/migrations/0001_init.sql`:
+`products` in `src-tauri/db/migrations/0001_init.sql`:
 
 | Ovnipress fact       | Filled | Our column       | Fit                                                                     |
 | -------------------- | ------ | ---------------- | ----------------------------------------------------------------------- |
