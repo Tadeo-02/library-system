@@ -1,9 +1,9 @@
 use rusqlite::{Connection, OptionalExtension, Row, named_params, params};
 use serde::{Deserialize, Serialize};
 
-use crate::db::contributors::{self, Contributor};
-use crate::db::tags;
+use crate::contributors::{self, Contributor};
 use crate::error::{Error, Result};
+use crate::tags;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -557,8 +557,8 @@ pub fn options(conn: &Connection) -> Result<Options> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::db::contributors::Role;
-    use crate::db::open_in_memory;
+    use crate::contributors::Role;
+    use crate::open_in_memory;
 
     pub(crate) fn comic(title: &str, issue: &str, price: i64, stock: i64) -> NewProduct {
         NewProduct {

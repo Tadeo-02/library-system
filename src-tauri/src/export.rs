@@ -107,9 +107,29 @@ fn cell(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::contributors::{Contributor, Role};
     use crate::db::open_in_memory;
-    use crate::db::products::{create, tests::comic};
+    use crate::db::products::{Fields, Kind, NewProduct, create};
     use crate::db::stock::{Reason, adjust};
+
+    // The db crate's own test helper is not visible from here.
+    fn comic(title: &str, issue: &str, price: i64, stock: i64) -> NewProduct {
+        NewProduct {
+            fields: Fields {
+                kind: Kind::Comic,
+                title: title.into(),
+                contributors: vec![Contributor {
+                    name: "Alan Moore".into(),
+                    role: Role::Writer,
+                }],
+                series: Some(title.into()),
+                issue_number: Some(issue.into()),
+                price_cents: price,
+                ..Fields::default()
+            },
+            initial_stock: stock,
+        }
+    }
 
     #[test]
     fn writes_sheets_a_spreadsheet_can_read() {

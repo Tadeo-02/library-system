@@ -1,8 +1,8 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
-use crate::db::products::{self, Product};
 use crate::error::{Error, Result};
+use crate::products::{self, Product};
 
 /// Manual stock reasons. Sales write their own movements.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -176,8 +176,8 @@ pub fn undo(conn: &Connection, id: i64) -> Result<Product> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::open_in_memory;
-    use crate::db::products::{create, tests::comic};
+    use crate::open_in_memory;
+    use crate::products::{create, tests::comic};
 
     #[test]
     fn purchase_and_loss_change_stock_and_log_movements() {

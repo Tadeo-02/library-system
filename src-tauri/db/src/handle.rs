@@ -9,8 +9,9 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::db::{self, prices, products, sales, stock, tags};
+use crate as db;
 use crate::error::{Error, Result};
+use crate::{prices, products, sales, stock, tags};
 
 /// Rows a list shows at most. More would be slow to draw on low-end PCs.
 const LIST_LIMIT: u32 = 200;
@@ -126,6 +127,7 @@ struct AppInfo {
 
 fn app_info(conn: &Connection) -> Result<AppInfo> {
     Ok(AppInfo {
+        // The app's version: this crate and the app share `workspace.package.version`.
         version: env!("CARGO_PKG_VERSION"),
         schema_version: db::schema_version(conn)?,
         product_count: conn.query_row("SELECT COUNT(*) FROM products", [], |r| r.get(0))?,

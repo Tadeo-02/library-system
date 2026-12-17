@@ -1,12 +1,32 @@
 [package]
 name = "library-system"
-version = "0.1.0"
 description = "Desktop point of sale and inventory for bookstores and comic shops"
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[workspace]
+members = ["db"]
+# `cargo test`, `clippy` and `build` in this folder cover the app and the db crate.
+default-members = [".", "db"]
+
+[workspace.package]
+# The app shows this crate version (`app_info` in db/src/handle.rs): keep it shared by both crates.
+version = "0.1.0"
 authors = ["Tadeo"]
 license = ""
 repository = "https://github.com/Tadeo-02/library-system"
 edition = "2024"
 rust-version = "1.94"
+
+[workspace.dependencies]
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2"
 
 [lib]
 name = "library_system_lib"
@@ -16,13 +36,13 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
-serde_json = "1.0"
-serde = { version = "1.0", features = ["derive"] }
+library-db = { path = "db" }
+serde_json.workspace = true
+serde.workspace = true
 log = "0.4"
 tauri = { version = "2.13.1", features = [] }
 tauri-plugin-log = "2"
-rusqlite = { version = "0.44", features = ["backup", "bundled"] }
-thiserror = "2"
+rusqlite = { workspace = true, features = ["backup"] }
 tauri-plugin-dialog = "2"
 
 [profile.release]

@@ -4,8 +4,8 @@
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
-use crate::db::products;
 use crate::error::{Error, Result};
+use crate::products;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -246,8 +246,8 @@ pub fn undo(conn: &Connection, batch_id: i64, overwrite: bool) -> Result<Applied
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::open_in_memory;
-    use crate::db::products::{create, get, tests::comic};
+    use crate::open_in_memory;
+    use crate::products::{create, get, tests::comic};
 
     #[test]
     fn computes_new_prices() {

@@ -105,7 +105,7 @@ pub fn for_product(conn: &Connection, product_id: i64) -> Result<Vec<i64>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::open_in_memory;
+    use crate::open_in_memory;
 
     #[test]
     fn groups_are_seeded_and_tags_ignore_case() {

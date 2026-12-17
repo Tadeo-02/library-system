@@ -1,7 +1,8 @@
 mod backup;
 mod commands;
-pub mod db;
-mod error;
+// The shop's data and its rules live in the `library-db` crate (`db/`), shared with the server.
+pub use library_db as db;
+use library_db::error;
 mod export;
 
 use std::sync::Mutex;
