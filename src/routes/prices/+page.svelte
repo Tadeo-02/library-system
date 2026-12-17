@@ -25,7 +25,6 @@
 	// Change.
 	let mode = $state<PriceMode>('percent');
 	let value = $state('');
-	let roundTo = $state('1');
 	let note = $state('');
 	let preview = $state<PreviewLine[]>([]);
 	let error = $state('');
@@ -68,7 +67,6 @@
 		void picked.size;
 		void mode;
 		void value;
-		void roundTo;
 		preview = [];
 	});
 
@@ -100,7 +98,6 @@
 			product_ids: [...picked],
 			mode,
 			value: v,
-			round_to_cents: Number(roundTo),
 			note
 		};
 	}
@@ -213,22 +210,13 @@
 				/>
 			</label>
 			<label>
-				<span class="label">Redondeo</span>
-				<select bind:value={roundTo}>
-					<option value="1">Sin redondeo</option>
-					<option value="100">$ 1</option>
-					<option value="1000">$ 10</option>
-					<option value="5000">$ 50</option>
-					<option value="10000">$ 100</option>
-					<option value="50000">$ 500</option>
-					<option value="100000">$ 1.000</option>
-				</select>
-			</label>
-			<label>
 				<span class="label">Nota</span>
 				<input bind:value={note} placeholder="ej.: aumento del proveedor" />
 			</label>
 		</div>
+		<p class="muted rounding">
+			El merch se redondea a $ 100. Los libros y cómics quedan con el precio exacto.
+		</p>
 		<button class="secondary wide" disabled={!picked.size} onclick={doPreview}>Vista previa</button>
 
 		{#if preview.length}
@@ -308,6 +296,9 @@
 	}
 	.form input.num {
 		width: auto;
+	}
+	.rounding {
+		margin: 0 0 10px;
 	}
 	.wide {
 		width: 100%;

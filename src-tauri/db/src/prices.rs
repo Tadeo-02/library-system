@@ -5,7 +5,7 @@ use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
-use crate::products;
+use crate::products::{self, Kind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -33,9 +33,6 @@ pub struct BulkChange {
     pub product_ids: Vec<i64>,
     pub mode: Mode,
     pub value: i64,
-    /// Round the result to a multiple of this many cents (e.g. 10 or 50).
-    /// None or 1 = exact cents.
-    pub round_to_cents: Option<i64>,
     pub note: Option<String>,
 }
 
@@ -62,21 +59,29 @@ fn div_round(n: i64, d: i64) -> i64 {
     }
 }
 
-pub fn new_price(old: i64, mode: Mode, value: i64, round_to: Option<i64>) -> Result<i64> {
+/// The shop rounds its own prices, the merch's, to $ 100 (rule 5).
+const MERCH_STEP: i64 = 10_000;
+
+/// Merch is rounded to the nearest $ 100. A book's or comic's price is the publisher's: never rounded (rule 8).
+pub fn new_price(old: i64, mode: Mode, value: i64, kind: Kind) -> Result<i64> {
     let raw = match mode {
         Mode::Set => value,
         Mode::Amount => old + value,
         Mode::Percent => div_round(old * (10_000 + value), 10_000),
     };
-    let step = round_to.unwrap_or(1).max(1);
-    let price = div_round(raw, step) * step;
-    if price < 0 {
+    // Before rounding: a price a little below 0 would round up to 0 and pass (rule 4).
+    if raw < 0 {
         return Err(Error::Invalid(format!(
             "Un precio de $ {} quedaría por debajo de cero",
             old / 100
         )));
     }
-    Ok(price)
+    Ok(match kind {
+        // Only a price of 0 stays 0: rounding never makes a product free.
+        Kind::Other if raw == 0 => 0,
+        Kind::Other => (div_round(raw, MERCH_STEP) * MERCH_STEP).max(MERCH_STEP),
+        Kind::Book | Kind::Comic => raw,
+    })
 }
 
 /// What the change would do, without saving anything.
@@ -95,7 +100,7 @@ pub fn preview(conn: &Connection, c: &BulkChange) -> Result<Vec<PreviewLine>> {
             let p = products::get(conn, id)?;
             Ok(PreviewLine {
                 product_id: id,
-                new_price_cents: new_price(p.price_cents, c.mode, c.value, c.round_to_cents)?,
+                new_price_cents: new_price(p.price_cents, c.mode, c.value, p.kind)?,
                 title: p.title,
                 old_price_cents: p.price_cents,
             })
@@ -251,15 +256,56 @@ mod tests {
 
     #[test]
     fn computes_new_prices() {
-        assert_eq!(new_price(499, Mode::Set, 599, None).unwrap(), 599);
-        assert_eq!(new_price(499, Mode::Amount, 100, None).unwrap(), 599);
-        assert_eq!(new_price(499, Mode::Amount, -100, None).unwrap(), 399);
-        assert_eq!(new_price(1000, Mode::Percent, 1000, None).unwrap(), 1100);
-        assert_eq!(new_price(499, Mode::Percent, 1000, None).unwrap(), 549); // 548.9
-        assert_eq!(new_price(1000, Mode::Percent, -2500, None).unwrap(), 750);
-        assert_eq!(new_price(499, Mode::Percent, 1000, Some(50)).unwrap(), 550);
-        assert_eq!(new_price(1234, Mode::Amount, 0, Some(100)).unwrap(), 1200);
-        assert!(new_price(100, Mode::Amount, -200, None).is_err());
+        let book = |old, mode, value| new_price(old, mode, value, Kind::Book);
+        assert_eq!(book(499, Mode::Set, 599).unwrap(), 599);
+        assert_eq!(book(499, Mode::Amount, 100).unwrap(), 599);
+        assert_eq!(book(499, Mode::Amount, -100).unwrap(), 399);
+        assert_eq!(book(1000, Mode::Percent, 1000).unwrap(), 1100);
+        assert_eq!(book(499, Mode::Percent, 1000).unwrap(), 549); // 548.9
+        assert_eq!(book(1000, Mode::Percent, -2500).unwrap(), 750);
+        assert!(book(100, Mode::Amount, -200).is_err());
+    }
+
+    #[test]
+    fn merch_is_rounded_to_100_pesos_and_books_never() {
+        let merch = |old, mode, value| new_price(old, mode, value, Kind::Other);
+        assert_eq!(merch(1_000_000, Mode::Percent, 1234).unwrap(), 1_120_000); // $ 11.234
+        assert_eq!(merch(1_000_000, Mode::Amount, 5_000).unwrap(), 1_010_000); // $ 10.050: half goes up
+        assert_eq!(merch(1_000_000, Mode::Amount, 4_999).unwrap(), 1_000_000);
+        assert_eq!(merch(1_000_000, Mode::Set, 909_050).unwrap(), 910_000);
+        for kind in [Kind::Book, Kind::Comic] {
+            assert_eq!(
+                new_price(1_000_000, Mode::Percent, 1234, kind).unwrap(),
+                1_123_400
+            );
+        }
+        // Rounding never makes a product free: $ 33 goes to $ 100. A price set to 0 on purpose stays.
+        assert_eq!(merch(3_000, Mode::Percent, 1000).unwrap(), 10_000);
+        assert_eq!(merch(3_000, Mode::Set, 1).unwrap(), 10_000);
+        assert_eq!(merch(3_000, Mode::Set, 0).unwrap(), 0);
+        // $ 20 below 0 is refused, not rounded up to 0.
+        assert!(merch(10_000, Mode::Amount, -12_000).is_err());
+    }
+
+    #[test]
+    fn one_change_rounds_only_the_merch_in_it() {
+        let conn = open_in_memory().unwrap();
+        let a = create(&conn, &comic("A", "1", 1_000_000, 0)).unwrap().id;
+        let cup = create(&conn, &comic("Taza", "1", 1_000_000, 0)).unwrap().id;
+        conn.execute("UPDATE products SET kind = 'other' WHERE id = ?1", [cup])
+            .unwrap();
+        let change = BulkChange {
+            product_ids: vec![a, cup],
+            mode: Mode::Percent,
+            value: 1234,
+            note: None,
+        };
+        let batch = apply(&conn, &change).unwrap().batch_id;
+        let price = |id| get(&conn, id).unwrap().price_cents;
+        assert_eq!((price(a), price(cup)), (1_123_400, 1_120_000));
+        // Undoing puts back the exact old price.
+        undo(&conn, batch, false).unwrap();
+        assert_eq!((price(a), price(cup)), (1_000_000, 1_000_000));
     }
 
     #[test]
@@ -272,7 +318,6 @@ mod tests {
             product_ids: vec![a.id, b.id],
             mode: Mode::Percent,
             value: 1000,
-            round_to_cents: None,
             note: Some("Distributor raise".into()),
         };
         let res = apply(&conn, &change).unwrap();
@@ -316,7 +361,6 @@ mod tests {
             product_ids: ids.clone(),
             mode: Mode::Percent,
             value: 1000,
-            round_to_cents: None,
             note: None,
         };
         let raise = apply(&conn, &change).unwrap().batch_id;
@@ -360,7 +404,6 @@ mod tests {
             product_ids: vec![a.id, b.id],
             mode: Mode::Amount,
             value: -200,
-            round_to_cents: None,
             note: None,
         };
         assert!(apply(&conn, &change).is_err());
