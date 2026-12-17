@@ -2,7 +2,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
-use crate::products;
+use crate::products::{self, Kind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -28,6 +28,9 @@ impl Payment {
 pub struct NewSaleItem {
     pub product_id: i64,
     pub qty: i64,
+    /// Off the whole line, not per unit (rule 9).
+    #[serde(default)]
+    pub discount_cents: i64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -49,6 +52,9 @@ pub struct SaleItem {
     pub title: String,
     pub qty: i64,
     pub unit_price_cents: i64,
+    /// The line's own discount (rule 9).
+    pub discount_cents: i64,
+    /// Already less `discount_cents`.
     pub line_total_cents: i64,
 }
 
@@ -68,6 +74,75 @@ pub struct Sale {
     pub items: Vec<SaleItem>,
     /// Still in this PC's queue, not on the server yet ("Por enviar"). It has no number: `id` is 0.
     pub pending: bool,
+}
+
+/// A line as `check_money` needs it.
+struct Line<'a> {
+    title: &'a str,
+    /// `None`: a sale queued before the cap existed. It already happened, so the cap is not checked.
+    kind: Option<Kind>,
+    qty: i64,
+    unit_price_cents: i64,
+    discount_cents: i64,
+}
+
+/// Check the amounts of a sale: each line's discount (rule 9), the sale's discount (rule 5) and the 10 % cap on
+/// books and comics (prices rule 9). Returns the subtotal.
+fn check_money(lines: &[Line], sale_discount: i64) -> Result<i64> {
+    let too_big = || Error::Invalid("La venta es demasiado grande".into());
+    let mut subtotal: i64 = 0;
+    let mut totals = Vec::with_capacity(lines.len());
+    for l in lines {
+        let full = l.unit_price_cents.checked_mul(l.qty).ok_or_else(too_big)?;
+        if l.discount_cents < 0 || l.discount_cents > full {
+            return Err(Error::Invalid(format!(
+                "\"{}\": el descuento tiene que estar entre 0 y el total del producto",
+                l.title
+            )));
+        }
+        subtotal = subtotal
+            .checked_add(full - l.discount_cents)
+            .ok_or_else(too_big)?;
+        totals.push(full - l.discount_cents);
+    }
+    if sale_discount < 0 || sale_discount > subtotal {
+        return Err(Error::Invalid(
+            "El descuento tiene que estar entre 0 y el subtotal".into(),
+        ));
+    }
+    for (l, share) in lines.iter().zip(shares(sale_discount, &totals)) {
+        // Both are within the line's full price, so nothing here overflows.
+        let cap = l.unit_price_cents * l.qty / 10;
+        if matches!(l.kind, Some(Kind::Book | Kind::Comic)) && l.discount_cents + share > cap {
+            return Err(Error::Invalid(format!(
+                "\"{}\": por ley, un libro o cómic lleva hasta 10 % de descuento, contando su parte del \
+                 descuento de la venta. Bajar el descuento.",
+                l.title
+            )));
+        }
+    }
+    Ok(subtotal)
+}
+
+/// Each line's part of the sale discount (rules 22 and 23): in proportion to its total, rounded down to the
+/// cent. The cents left over go one by one to the largest lines. `discount` is at most the sum of `totals`.
+fn shares(discount: i64, totals: &[i64]) -> Vec<i64> {
+    let subtotal: i128 = totals.iter().map(|&t| i128::from(t)).sum();
+    if subtotal == 0 {
+        return vec![0; totals.len()];
+    }
+    let mut parts: Vec<i64> = totals
+        .iter()
+        // At most `t`, so it fits.
+        .map(|&t| (i128::from(discount) * i128::from(t) / subtotal) as i64)
+        .collect();
+    let left = discount - parts.iter().sum::<i64>();
+    let mut largest: Vec<usize> = (0..totals.len()).collect();
+    largest.sort_by_key(|&i| std::cmp::Reverse(totals[i]));
+    for &i in largest.iter().take(left as usize) {
+        parts[i] += 1;
+    }
+    parts
 }
 
 /// Longest `request_id` accepted. A UUID is 36 characters.
@@ -117,14 +192,19 @@ pub fn create(conn: &Connection, s: NewSale) -> Result<Sale> {
                 p.title, p.stock_qty
             )));
         }
-        lines.push((p, it.qty));
+        lines.push((p, it.qty, it.discount_cents));
     }
-    let subtotal: i64 = lines.iter().map(|(p, q)| p.price_cents * q).sum();
-    if s.discount_cents < 0 || s.discount_cents > subtotal {
-        return Err(Error::Invalid(
-            "El descuento tiene que estar entre 0 y el subtotal".into(),
-        ));
-    }
+    let money: Vec<Line> = lines
+        .iter()
+        .map(|(p, qty, discount)| Line {
+            title: &p.title,
+            kind: Some(p.kind),
+            qty: *qty,
+            unit_price_cents: p.price_cents,
+            discount_cents: *discount,
+        })
+        .collect();
+    let subtotal = check_money(&money, s.discount_cents)?;
     tx.execute(
         "INSERT INTO sales (payment_method, subtotal_cents, discount_cents, total_cents, note, request_id, sold_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now'))",
@@ -138,11 +218,11 @@ pub fn create(conn: &Connection, s: NewSale) -> Result<Sale> {
         ],
     )?;
     let sale_id = tx.last_insert_rowid();
-    for (p, qty) in &lines {
+    for (p, qty, discount) in &lines {
         tx.execute(
-            "INSERT INTO sale_items (sale_id, product_id, title, qty, unit_price_cents, line_total_cents)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![sale_id, p.id, p.title, qty, p.price_cents, p.price_cents * qty],
+            "INSERT INTO sale_items (sale_id, product_id, title, qty, unit_price_cents, discount_cents, line_total_cents)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![sale_id, p.id, p.title, qty, p.price_cents, discount, p.price_cents * qty - discount],
         )?;
         tx.execute(
             "INSERT INTO stock_movements (product_id, qty_delta, reason, sale_id) VALUES (?1, ?2, 'sale', ?3)",
@@ -160,6 +240,12 @@ pub struct SentSaleItem {
     pub title: String,
     pub qty: i64,
     pub unit_price_cents: i64,
+    /// Off the whole line (rule 9).
+    #[serde(default)]
+    pub discount_cents: i64,
+    /// What the product was on the PC, so the server checks the cap on books exactly as the PC did (rule 27).
+    #[serde(default)]
+    pub kind: Option<Kind>,
 }
 
 /// A sale a PC in online mode made from its own copy, and sends from its queue when it has a connection.
@@ -189,7 +275,6 @@ pub fn check_sent(s: &SentSale) -> Result<i64> {
     if s.items.is_empty() {
         return Err(Error::Invalid("La venta no tiene productos".into()));
     }
-    let mut subtotal: i64 = 0;
     let mut units: i64 = 0;
     for it in &s.items {
         if it.qty <= 0 {
@@ -199,18 +284,22 @@ pub fn check_sent(s: &SentSale) -> Result<i64> {
             return Err(Error::Invalid("Un precio no puede ser negativo".into()));
         }
         // Every unit counted too: stock rule 10 adds them up per product.
-        (subtotal, units) = it
-            .unit_price_cents
-            .checked_mul(it.qty)
-            .and_then(|l| subtotal.checked_add(l))
-            .zip(units.checked_add(it.qty))
+        units = units
+            .checked_add(it.qty)
             .ok_or_else(|| Error::Invalid("La venta es demasiado grande".into()))?;
     }
-    if s.discount_cents < 0 || s.discount_cents > subtotal {
-        return Err(Error::Invalid(
-            "El descuento tiene que estar entre 0 y el subtotal".into(),
-        ));
-    }
+    let money: Vec<Line> = s
+        .items
+        .iter()
+        .map(|it| Line {
+            title: &it.title,
+            kind: it.kind,
+            qty: it.qty,
+            unit_price_cents: it.unit_price_cents,
+            discount_cents: it.discount_cents,
+        })
+        .collect();
+    let subtotal = check_money(&money, s.discount_cents)?;
     if !is_datetime(&s.sold_at) || !is_datetime(&s.sent_at) {
         return Err(Error::Invalid("La hora de la venta no es válida".into()));
     }
@@ -345,15 +434,16 @@ pub fn record_sent(conn: &Connection, s: SentSale) -> Result<Sale> {
             t => t.to_string(),
         };
         tx.execute(
-            "INSERT INTO sale_items (sale_id, product_id, title, qty, unit_price_cents, line_total_cents)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO sale_items (sale_id, product_id, title, qty, unit_price_cents, discount_cents, line_total_cents)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 sale_id,
                 it.product_id,
                 title,
                 it.qty,
                 it.unit_price_cents,
-                it.unit_price_cents * it.qty
+                it.discount_cents,
+                it.unit_price_cents * it.qty - it.discount_cents
             ],
         )?;
         tx.execute(
@@ -469,24 +559,25 @@ pub fn create_late(conn: &Connection, s: LateSale) -> Result<Sale> {
         return Err(Error::Invalid("La venta no tiene productos".into()));
     }
     let mut lines = Vec::with_capacity(s.items.len());
-    let mut subtotal: i64 = 0;
     for it in &s.items {
         if it.qty <= 0 {
             return Err(Error::Invalid("La cantidad tiene que ser 1 o más".into()));
         }
         let p = products::get(&tx, it.product_id)?;
         let price = price_at(&tx, p.id, &s.day_start)?;
-        subtotal = price
-            .checked_mul(it.qty)
-            .and_then(|l| subtotal.checked_add(l))
-            .ok_or_else(|| Error::Invalid("La venta es demasiado grande".into()))?;
-        lines.push((p, it.qty, price));
+        lines.push((p, it.qty, price, it.discount_cents));
     }
-    if s.discount_cents < 0 || s.discount_cents > subtotal {
-        return Err(Error::Invalid(
-            "El descuento tiene que estar entre 0 y el subtotal".into(),
-        ));
-    }
+    let money: Vec<Line> = lines
+        .iter()
+        .map(|(p, qty, price, discount)| Line {
+            title: &p.title,
+            kind: Some(p.kind),
+            qty: *qty,
+            unit_price_cents: *price,
+            discount_cents: *discount,
+        })
+        .collect();
+    let subtotal = check_money(&money, s.discount_cents)?;
     tx.execute(
         "INSERT INTO sales (payment_method, subtotal_cents, discount_cents, total_cents, note, request_id, sold_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -503,15 +594,15 @@ pub fn create_late(conn: &Connection, s: LateSale) -> Result<Sale> {
     let sale_id = tx.last_insert_rowid();
     // Stock first, per product: the same product twice in the sale counts together.
     let mut seen = Vec::new();
-    for (p, _, _) in &lines {
+    for (p, ..) in &lines {
         if seen.contains(&p.id) {
             continue;
         }
         seen.push(p.id);
         let wanted: i64 = lines
             .iter()
-            .filter(|(o, _, _)| o.id == p.id)
-            .map(|(_, q, _)| q)
+            .filter(|(o, ..)| o.id == p.id)
+            .map(|(_, q, ..)| q)
             .sum();
         if wanted > p.stock_qty {
             tx.execute(
@@ -521,11 +612,11 @@ pub fn create_late(conn: &Connection, s: LateSale) -> Result<Sale> {
             )?;
         }
     }
-    for (p, qty, price) in &lines {
+    for (p, qty, price, discount) in &lines {
         tx.execute(
-            "INSERT INTO sale_items (sale_id, product_id, title, qty, unit_price_cents, line_total_cents)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![sale_id, p.id, p.title, qty, price, price * qty],
+            "INSERT INTO sale_items (sale_id, product_id, title, qty, unit_price_cents, discount_cents, line_total_cents)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![sale_id, p.id, p.title, qty, price, discount, price * qty - discount],
         )?;
         tx.execute(
             "INSERT INTO stock_movements (product_id, qty_delta, reason, sale_id, created_at)
@@ -584,7 +675,7 @@ pub fn get(conn: &Connection, id: i64) -> Result<Sale> {
         .optional()?
         .ok_or(Error::NotFound)?;
     let mut stmt = conn.prepare(
-        "SELECT product_id, title, qty, unit_price_cents, line_total_cents
+        "SELECT product_id, title, qty, unit_price_cents, discount_cents, line_total_cents
            FROM sale_items WHERE sale_id = ?1 ORDER BY id",
     )?;
     sale.items = stmt
@@ -594,7 +685,8 @@ pub fn get(conn: &Connection, id: i64) -> Result<Sale> {
                 title: r.get(1)?,
                 qty: r.get(2)?,
                 unit_price_cents: r.get(3)?,
-                line_total_cents: r.get(4)?,
+                discount_cents: r.get(4)?,
+                line_total_cents: r.get(5)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -632,7 +724,11 @@ mod tests {
         NewSale {
             items: items
                 .iter()
-                .map(|&(product_id, qty)| NewSaleItem { product_id, qty })
+                .map(|&(product_id, qty)| NewSaleItem {
+                    product_id,
+                    qty,
+                    discount_cents: 0,
+                })
                 .collect(),
             payment_method: Payment::Cash,
             discount_cents: discount,
@@ -646,7 +742,11 @@ mod tests {
             day_start: day_start.into(),
             items: items
                 .iter()
-                .map(|&(product_id, qty)| NewSaleItem { product_id, qty })
+                .map(|&(product_id, qty)| NewSaleItem {
+                    product_id,
+                    qty,
+                    discount_cents: 0,
+                })
                 .collect(),
             payment_method: Payment::Cash,
             discount_cents: discount,
@@ -880,6 +980,113 @@ mod tests {
         assert!(create(&conn, sale(&[(a.id, 1)], -1)).is_err());
     }
 
+    /// A cup. Its category doesn't matter here, so it is made as a comic and turned into merch.
+    fn merch(conn: &Connection, price: i64) -> i64 {
+        let id = create_product(conn, &comic("Taza", "1", price, 9))
+            .unwrap()
+            .id;
+        conn.execute("UPDATE products SET kind = 'other' WHERE id = ?1", [id])
+            .unwrap();
+        id
+    }
+
+    /// Lines are (product, quantity, line discount).
+    fn discounted(items: &[(i64, i64, i64)], discount: i64) -> NewSale {
+        let mut s = sale(&[], discount);
+        s.items = items
+            .iter()
+            .map(|&(product_id, qty, discount_cents)| NewSaleItem {
+                product_id,
+                qty,
+                discount_cents,
+            })
+            .collect();
+        s
+    }
+
+    #[test]
+    fn a_line_discount_comes_off_its_line_and_the_subtotal() {
+        let conn = open_in_memory().unwrap();
+        let cup = merch(&conn, 1000);
+        let s = create(&conn, discounted(&[(cup, 2, 400)], 600)).unwrap();
+        let i = &s.items[0];
+        assert_eq!(
+            (i.unit_price_cents, i.discount_cents, i.line_total_cents),
+            (1000, 400, 1600)
+        );
+        assert_eq!((s.subtotal_cents, s.total_cents), (1600, 1000));
+        // From 0 up to the whole line; the sale discount, up to what is left.
+        create(&conn, discounted(&[(cup, 1, 1000)], 0)).unwrap();
+        for (line, sale) in [(1001, 0), (-1, 0), (400, 601)] {
+            assert!(create(&conn, discounted(&[(cup, 1, line)], sale)).is_err());
+        }
+        assert_eq!(get_product(&conn, cup).unwrap().stock_qty, 6);
+    }
+
+    #[test]
+    fn the_sale_discount_is_shared_by_what_is_left_of_each_line() {
+        // The owner's example: $ 6.000 and $ 10.000 left, $ 1.600 off.
+        assert_eq!(shares(160_000, &[600_000, 1_000_000]), [60_000, 100_000]);
+        // Rounded down; the cents left over go to the largest lines.
+        assert_eq!(shares(100, &[333, 334, 333]), [33, 34, 33]);
+        assert_eq!(shares(5, &[10, 30, 20]), [0, 3, 2]);
+        assert_eq!(shares(0, &[0, 0]), [0, 0]);
+        assert_eq!(shares(i64::MAX, &[i64::MAX]), [i64::MAX]);
+    }
+
+    #[test]
+    fn books_and_comics_get_10_percent_off_at_most_counting_both_discounts() {
+        let conn = open_in_memory().unwrap();
+        let comic_id = create_product(&conn, &comic("A", "1", 1000, 9)).unwrap().id;
+        let mut b = comic("B", "1", 1000, 9);
+        b.fields.kind = Kind::Book;
+        let book = create_product(&conn, &b).unwrap().id;
+        let cup = merch(&conn, 1000);
+        for id in [comic_id, book] {
+            create(&conn, discounted(&[(id, 1, 100)], 0)).unwrap();
+            create(&conn, discounted(&[(id, 1, 0)], 100)).unwrap();
+            create(&conn, discounted(&[(id, 1, 60)], 40)).unwrap();
+            for (line, sale) in [(101, 0), (0, 101), (60, 41)] {
+                let err = create(&conn, discounted(&[(id, 1, line)], sale)).unwrap_err();
+                assert!(err.to_string().contains("hasta 10 %"), "{err}");
+            }
+        }
+        // Merch has no cap, but its sale discount is shared with the book.
+        create(&conn, discounted(&[(cup, 1, 900), (book, 1, 0)], 0)).unwrap();
+        create(&conn, discounted(&[(cup, 1, 0), (book, 1, 0)], 200)).unwrap();
+        assert!(create(&conn, discounted(&[(cup, 1, 0), (book, 1, 0)], 202)).is_err());
+    }
+
+    #[test]
+    fn a_fair_sale_has_the_same_discounts_and_cap() {
+        let conn = open_in_memory().unwrap();
+        let a = create_product(&conn, &comic("A", "1", 1000, 9)).unwrap();
+        let day = |discount_cents| {
+            let mut s = late("2026-12-10 03:00:00", &[(a.id, 1)], 0);
+            s.items[0].discount_cents = discount_cents;
+            create_late(&conn, s)
+        };
+        assert_eq!(day(100).unwrap().total_cents, 900);
+        assert!(day(101).is_err());
+    }
+
+    #[test]
+    fn a_sent_sale_is_checked_with_the_kind_the_pc_saw() {
+        let conn = open_in_memory().unwrap();
+        let a = create_product(&conn, &comic("A", "1", 1000, 9)).unwrap();
+        let send = |id: &str, kind| {
+            let mut s = sent(id, "2026-12-10 12:00:00", &[(a.id, 1, 1000)]);
+            s.items[0].discount_cents = 500;
+            s.items[0].kind = kind;
+            record_sent(&conn, s)
+        };
+        assert!(send("r1", Some(Kind::Comic)).is_err());
+        // It was merch on the PC, or it was queued before the cap: it already happened (rule 16).
+        let s = send("r1", Some(Kind::Other)).unwrap();
+        assert_eq!((s.items[0].discount_cents, s.total_cents), (500, 500));
+        send("r2", None).unwrap();
+    }
+
     const R1: &str = "7f1c2e0a-0d3b-4b8e-9a51-2f6c1d9e4b10";
     const R2: &str = "0b6a1f3e-52c4-4d7a-8e90-c13f5a2d7e64";
 
@@ -909,6 +1116,8 @@ mod tests {
                     title: "Como la PC lo vio".into(),
                     qty,
                     unit_price_cents,
+                    discount_cents: 0,
+                    kind: Some(Kind::Comic),
                 })
                 .collect(),
             payment_method: Payment::Card,

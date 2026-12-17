@@ -6,12 +6,22 @@
 		newRequestId,
 		SHORT_STOCK,
 		today,
+		type NewSaleItem,
 		type Payment,
 		type Product,
 		type Sale
 	} from '#lib/api.ts';
 	import { session } from '#lib/session.svelte.ts';
-	import { addToCart, setQty, shortLines, subtotal, type CartLine } from '#lib/cart.ts';
+	import {
+		addToCart,
+		lineDiscount,
+		lineTotal,
+		setDiscount,
+		setQty,
+		shortLines,
+		subtotal,
+		type CartLine
+	} from '#lib/cart.ts';
 	import { count, kindLabels, paymentLabels } from '#lib/labels.ts';
 	import { formatCents, parseCents } from '#lib/money.ts';
 	import { editionLabel, seriesLabel } from '#lib/product.ts';
@@ -141,7 +151,15 @@
 			error = 'El descuento no es un monto válido';
 			return;
 		}
-		const items = cart.map((l) => ({ product_id: l.product.id, qty: l.qty }));
+		const items: NewSaleItem[] = [];
+		for (const l of cart) {
+			const discount_cents = lineDiscount(l);
+			if (discount_cents === null) {
+				error = `El descuento de "${l.product.title}" no es un monto válido`;
+				return;
+			}
+			items.push({ product_id: l.product.id, qty: l.qty, discount_cents });
+		}
 		if (fair && (!fairDay || fairDay > today())) {
 			error = 'Elegir el día de la feria: hoy o un día anterior.';
 			return;
@@ -287,7 +305,7 @@
 						class="num"
 					>
 						Cant.
-					</th><th class="num">Total</th><th></th>
+					</th><th class="num">Desc.</th><th class="num">Total</th><th></th>
 				</tr>
 			</thead>
 			<tbody>
@@ -312,7 +330,19 @@
 								aria-label="Cantidad de {l.product.title}"
 							/>
 						</td>
-						<td class="num">{formatCents(l.product.price_cents * l.qty)}</td>
+						<td class="num">
+							<input
+								class="line-discount num"
+								value={l.discount ?? ''}
+								oninput={(e) => (cart = setDiscount(cart, l.product.id, e.currentTarget.value))}
+								onkeydown={(e) => {
+									if (e.key === 'Enter') scanBox.focus();
+								}}
+								placeholder="0"
+								aria-label="Descuento de {l.product.title}"
+							/>
+						</td>
+						<td class="num">{formatCents(Math.max(lineTotal(l), 0))}</td>
 						<td class="num">
 							<button
 								class="secondary small"
@@ -324,7 +354,7 @@
 					</tr>
 				{:else}
 					<tr>
-						<td colspan="7" class="empty">Vacío. Escanear o buscar para agregar productos.</td>
+						<td colspan="8" class="empty">Vacío. Escanear o buscar para agregar productos.</td>
 					</tr>
 				{/each}
 			</tbody>
@@ -364,7 +394,7 @@
 				<span class="label">Subtotal</span><span class="sub">{formatCents(sub)}</span>
 			</div>
 			<div class="line">
-				<label class="label" for="discount">Descuento</label>
+				<label class="label" for="discount">Descuento de la venta</label>
 				<input id="discount" class="num" bind:value={discount} placeholder="0" />
 			</div>
 		</div>
@@ -505,11 +535,15 @@
 	.cart .code {
 		width: 1%;
 	}
-	input.qty {
+	input.qty,
+	input.line-discount {
 		width: 4.5em;
 		text-align: right;
 		min-height: 28px;
 		padding: 2px 6px;
+	}
+	input.line-discount {
+		width: 6em;
 	}
 	.short {
 		margin: 10px 0 0;
