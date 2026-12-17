@@ -18,8 +18,9 @@
 - The UI reaches the database only through `handle(name, args)` (`src-tauri/db/src/handle.rs`), which the `call`
   command runs. `src/lib/api.ts` types each call. A new data command gets a branch in `handle` and a method in
   `api`. Backups, folder dialogs and exports belong to each PC: they stay their own Tauri commands.
-- The shop's data and its rules live in the `library-db` crate (`src-tauri/db/`), which the server will share.
-  Each of its functions takes a `&Connection`, so tests use an in-memory database.
+- The shop's data and its rules live in the `library-db` crate (`src-tauri/db/`), which the server
+  (`src-tauri/server/`) shares. Each of its functions takes a `&Connection`, so tests use an in-memory database.
+  The server adds nothing to the shop's schema: its own tables start with `server_`.
 - Business rules are checked in Rust, inside a transaction. The UI may check too, but the backend is the guard.
 - A write that touches several rows is all or nothing: one transaction.
 - Schema change = a new file in `src-tauri/db/migrations/` plus an entry in `MIGRATIONS` (`src-tauri/db/src/lib.rs`).

@@ -6,15 +6,15 @@
 2. Stock never goes below zero, by any path: sale, manual change or undo.
 3. Reasons and their sign:
 
-   | Reason            | On screen         | Sign   | Who writes it                                   |
-   | ----------------- | ----------------- | ------ | ----------------------------------------------- |
-   | `initial`         | Inicial           | +      | creating a product                              |
-   | `purchase`        | Compra            | +      | by hand                                         |
-   | `return`          | Devolución        | +      | by hand, or voiding a sale                      |
-   | `adjustment`      | Ajuste            | + or − | by hand                                         |
-   | `loss`            | Pérdida           | −      | by hand                                         |
-   | `sale`            | Venta             | −      | a sale                                          |
-   | `auto_adjustment` | Ajuste automático | +      | the app: rule 10, sales rule 21 (not built yet) |
+   | Reason            | On screen         | Sign   | Who writes it                                       |
+   | ----------------- | ----------------- | ------ | --------------------------------------------------- |
+   | `initial`         | Inicial           | +      | creating a product                                  |
+   | `purchase`        | Compra            | +      | by hand                                             |
+   | `return`          | Devolución        | +      | by hand, or voiding a sale                          |
+   | `adjustment`      | Ajuste            | + or − | by hand                                             |
+   | `loss`            | Pérdida           | −      | by hand                                             |
+   | `sale`            | Venta             | −      | a sale                                              |
+   | `auto_adjustment` | Ajuste automático | +      | the server (rule 10); sales rule 21 (not built yet) |
 
 4. A movement is never 0.
 5. Undoing a manual movement adds the opposite one, with `undoes` set. Each one can be undone once. Sale
@@ -43,8 +43,8 @@ Decision: [0009](../decisiones/0009-online-database-offline-sales.md).
     was wrong. The server first adds an `auto_adjustment` ("Ajuste automático") for the missing quantity, then
     saves the sale. Stock stays at 0 or more (rule 2). It has its own reason so the history tells it apart from
     a correction by hand; adding it to the `reason` check needs a migration. (Owner, 2026-12-16.)
-11. Its note is `Venta sin conexión: faltaba stock`. It can't be undone by hand, like a sale's movements. Voiding
-    the sale gives the stock back as usual (sales rule 7). (Owner, 2026-12-16.)
+11. Its note is `Venta sin conexión: faltaba stock`, and it carries the sale's id. It can't be undone by hand, like
+    a sale's movements. Voiding the sale gives the stock back as usual (sales rule 7). (Owner, 2026-12-16.)
 
 ## Purchases (not built yet)
 

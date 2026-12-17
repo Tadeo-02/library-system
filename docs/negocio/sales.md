@@ -108,4 +108,21 @@ Decision: [0010](../decisiones/0010-preorders-sold-on-the-website.md).
     - Voiding it or returning part of it gives the stock back as usual. The money goes back through the
       website, not the drawer: by rule 13 the same method is `web`, and the app only records it.
 
+## Offline sales reaching the server (built in the server; online mode not on yet)
+
+Decision: [0009](../decisiones/0009-online-database-offline-sales.md).
+
+26. A sale made offline counts on the day it was made, not the day it reaches the server: the server keeps the
+    PC's time of the sale, and also when it arrived, as for fair sales (rules 17 and 19). (Owner, 2026-12-16.)
+    The PC sends its clock's time with each sale, and the server moves the sale by the difference with its own
+    clock, so a PC clock that is ahead or behind doesn't change the day. Under a minute is the trip over the
+    network and is ignored. A sale never ends up later than when the PC sent it (its clock was moved back in
+    between), nor later than the moment it arrives. (Owner, 2026-12-16.)
+27. The PC checks each sale before it puts it in its queue, with the same checks the server uses (`check_sent`
+    in `sales.rs`): quantities, prices, discount, time and id. A problem shows at the counter, where the clerk
+    can fix it. The server can then only refuse a sale for what the PC can't know, such as a product the server
+    doesn't have (a server rebuilt from an older copy). It answers "venta con problema" and saves nothing. The
+    PC keeps that sale in a list "Ventas con problema", shows it in the top notice and keeps sending the rest of
+    its queue. Someone fixes it by hand and sends it again. It is never deleted. (Owner, 2026-12-16.)
+
 See [open-questions.md](open-questions.md) for what is still unknown.

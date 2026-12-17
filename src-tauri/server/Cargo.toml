@@ -1,0 +1,29 @@
+[package]
+name = "library-server"
+description = "The online server both PCs sync with (decision 0009)"
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "library_server"
+
+[[bin]]
+name = "library-server"
+path = "src/main.rs"
+
+[dependencies]
+library-db = { path = "../db" }
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }
+sha2 = "0.11"
+getrandom = "0.3"
+
+[dev-dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["json"] }

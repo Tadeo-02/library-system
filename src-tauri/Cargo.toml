@@ -9,9 +9,9 @@ edition.workspace = true
 rust-version.workspace = true
 
 [workspace]
-members = ["db"]
-# `cargo test`, `clippy` and `build` in this folder cover the app and the db crate.
-default-members = [".", "db"]
+members = ["db", "server"]
+# `cargo test`, `clippy` and `build` in this folder cover the app, the db crate and the server.
+default-members = [".", "db", "server"]
 
 [workspace.package]
 # The app shows this crate version (`app_info` in db/src/handle.rs): keep it shared by both crates.

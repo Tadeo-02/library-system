@@ -18,7 +18,8 @@ const reasonLabels: Record<string, string> = {
 	sale: 'Venta',
 	return: 'Devolución',
 	adjustment: 'Ajuste',
-	loss: 'Pérdida'
+	loss: 'Pérdida',
+	auto_adjustment: 'Ajuste automático'
 };
 
 export function reasonLabel(reason: string): string {

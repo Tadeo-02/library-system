@@ -26,6 +26,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0005_merch_categories.sql"),
     include_str!("../migrations/0006_internal_codes.sql"),
     include_str!("../migrations/0007_sale_request_id.sql"),
+    include_str!("../migrations/0008_offline_sales.sql"),
 ];
 
 /// Open (or create) the database file and bring its schema up to date.
@@ -185,6 +186,43 @@ mod tests {
             .filter_map(|m| m.note)
             .collect();
         assert!(notes.contains(&"venta anulada".into()) && notes.contains(&"mine".into()));
+    }
+
+    #[test]
+    fn offline_sales_migration_keeps_movements_and_dates() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn, 7).unwrap();
+        conn.execute_batch(
+            "INSERT INTO products (id, kind, title) VALUES (1, 'comic', 'Saga');
+             INSERT INTO stock_movements (id, product_id, qty_delta, reason) VALUES (5, 1, 4, 'initial');
+             INSERT INTO stock_movements (id, product_id, qty_delta, reason, undoes)
+                  VALUES (6, 1, 1, 'adjustment', NULL), (7, 1, -1, 'adjustment', 6);
+             INSERT INTO sales (id, payment_method, subtotal_cents, total_cents, created_at)
+                  VALUES (1, 'cash', 1, 1, '2026-01-02 03:04:05');",
+        )
+        .unwrap();
+        prepare(&conn).unwrap();
+        assert_eq!(products::get(&conn, 1).unwrap().stock_qty, 4); // copying moved no stock
+        let undoes: Option<i64> = conn
+            .query_row("SELECT undoes FROM stock_movements WHERE id = 7", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(undoes, Some(6));
+        assert_eq!(sales::get(&conn, 1).unwrap().sold_at, "2026-01-02 03:04:05");
+        // The trigger still works, the new reason is allowed, and unknown ones still aren't.
+        conn.execute_batch(
+            "INSERT INTO stock_movements (product_id, qty_delta, reason) VALUES (1, 2, 'auto_adjustment')",
+        )
+        .unwrap();
+        assert_eq!(products::get(&conn, 1).unwrap().stock_qty, 6);
+        assert!(
+            conn.execute(
+                "INSERT INTO stock_movements (product_id, qty_delta, reason) VALUES (1, 1, 'gift')",
+                []
+            )
+            .is_err()
+        );
     }
 
     #[test]

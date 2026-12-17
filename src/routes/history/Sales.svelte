@@ -43,7 +43,7 @@
 		{#each sales as s (s.id)}
 			<tr class:undone={s.status === 'voided'}>
 				<td class="num code">{s.id}</td>
-				<td>{localTime(s.created_at, true)}</td>
+				<td>{localTime(s.sold_at, true)}</td>
 				<td>{s.items.map((i) => `${i.qty} × ${i.title}`).join(', ')}</td>
 				<td>{paymentLabels[s.payment_method]}</td>
 				<td class="num">{formatCents(s.total_cents)}</td>
