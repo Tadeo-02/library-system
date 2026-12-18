@@ -25,6 +25,11 @@ Questions 4–17 (Windows version, invoicing, merch). That file stays until they
   voucher, a credit note)? If not, it leaves the screen and stays in the database for old sales. If so, a button
   with that name replaces it.
 
+- **Discontinued** (was catalog rule 15): a mark apart from `active` for a product that can't be ordered again
+  but still sells while it has stock. On hold (owner, 2026-12-18): the app has no restock list, so the mark would
+  have no effect. Take it up again if a restock list is built (e.g. from `min_stock`): a discontinued product
+  would stay off that list. Open then: does it block a `purchase`, can it be unmarked, is it hidden at stock 0.
+
 - **Who hosts the online database, and what it costs per month.** Not talked about with the client yet. Needed
   before online mode is turned on (decision 0009).
 - **Invoicing preorders** (decision 0010): the owner thinks the invoice is made when the customer pays on the
