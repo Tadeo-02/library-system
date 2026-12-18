@@ -25,10 +25,7 @@
 
 ## Not built yet
 
-15. **Discontinued**, a mark apart from `active`. Discontinued means it can't be ordered again; the product still
-    sells while it has stock and is still found by search and scan. `active = 0` keeps meaning hidden. (Owner,
-    2026-12-16.)
-16. Renaming or removing a category. Rule 13 allows editing the list, but today the app can only add.
+15. Renaming or removing a category. Rule 13 allows editing the list, but today the app can only add.
 
 ## Not decided
 
