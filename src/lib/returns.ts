@@ -1,4 +1,4 @@
-import type { Sale, SaleReturn } from './api.ts';
+import type { Payment, Sale, SaleReturn } from './api.ts';
 
 // Returning part of a sale (sales rules 12 and 13).
 
@@ -19,15 +19,20 @@ export function itemsText(s: Items): string {
 /**
  * The money of one day. A return takes money off the day it was made, not the day of its sale. A voided sale
  * leaves its day, but what had already been returned of it stays: that money was taken off on its own day.
+ * `web` is the part of `total` paid on the website, shown apart: it is not money in the drawer (sales rule 25).
  */
 export function dayTotals(
-	sales: Pick<Sale, 'status' | 'total_cents' | 'returned_cents'>[],
-	returns: Pick<SaleReturn, 'total_cents'>[]
+	sales: Pick<Sale, 'status' | 'total_cents' | 'returned_cents' | 'payment_method'>[],
+	returns: Pick<SaleReturn, 'total_cents' | 'payment_method'>[]
 ) {
-	const sold = sales.reduce(
-		(sum, s) => sum + (s.status === 'voided' ? s.returned_cents : s.total_cents),
-		0
-	);
+	const net = (s: typeof sales, r: typeof returns) =>
+		s.reduce((sum, x) => sum + (x.status === 'voided' ? x.returned_cents : x.total_cents), 0) -
+		r.reduce((sum, x) => sum + x.total_cents, 0);
 	const returned = returns.reduce((sum, r) => sum + r.total_cents, 0);
-	return { returned, total: sold - returned };
+	const isWeb = (x: { payment_method: Payment }) => x.payment_method === 'web';
+	return {
+		returned,
+		total: net(sales, returns),
+		web: net(sales.filter(isWeb), returns.filter(isWeb))
+	};
 }

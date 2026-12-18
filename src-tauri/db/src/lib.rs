@@ -35,6 +35,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0011_line_discount.sql"),
     include_str!("../migrations/0012_second_payment.sql"),
     include_str!("../migrations/0013_sale_returns.sql"),
+    include_str!("../migrations/0014_web_payment.sql"),
 ];
 
 /// Open (or create) the database file and bring its schema up to date.
@@ -278,6 +279,56 @@ mod tests {
                 []
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn web_payment_migration_keeps_sales_returns_and_links() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn, 13).unwrap();
+        conn.execute_batch(
+            "INSERT INTO products (id, kind, title, price_cents) VALUES (1, 'comic', 'Saga', 500);
+             INSERT INTO stock_movements (product_id, qty_delta, reason) VALUES (1, 4, 'initial');
+             INSERT INTO sales (id, payment_method, subtotal_cents, total_cents, request_id, sold_at,
+                                second_payment_method, second_payment_cents)
+                  VALUES (3, 'cash', 1000, 1000, 'r', '2026-01-02 03:04:05', 'card', 400);
+             INSERT INTO sale_items (id, sale_id, product_id, title, qty, unit_price_cents, line_total_cents)
+                  VALUES (8, 3, 1, 'Saga', 2, 500, 1000);
+             INSERT INTO stock_movements (product_id, qty_delta, reason, sale_id) VALUES (1, -2, 'sale', 3);
+             INSERT INTO sale_returns (id, sale_id, payment_method, total_cents) VALUES (2, 3, 'card', 500);
+             INSERT INTO sale_return_items (return_id, sale_item_id, qty, amount_cents) VALUES (2, 8, 1, 500);
+             INSERT INTO stock_movements (product_id, qty_delta, reason, sale_id) VALUES (1, 1, 'return', 3);",
+        )
+        .unwrap();
+        prepare(&conn).unwrap();
+        let s = sales::get(&conn, 3).unwrap();
+        assert_eq!(
+            (s.sold_at.as_str(), s.returned_cents),
+            ("2026-01-02 03:04:05", 500)
+        );
+        assert_eq!(s.second_payment.unwrap().cents, 400);
+        assert_eq!(s.items[0].returned_qty, 1);
+        assert_eq!(products::get(&conn, 1).unwrap().stock_qty, 3); // copying moved no stock
+        // `web` is allowed now, never as a second method, and still not with one.
+        conn.execute(
+            "INSERT INTO sales (payment_method, subtotal_cents, total_cents) VALUES ('web', 5, 5)",
+            [],
+        )
+        .unwrap();
+        for bad in [
+            "INSERT INTO sales (payment_method, subtotal_cents, total_cents, second_payment_method,
+                                second_payment_cents) VALUES ('cash', 5, 5, 'web', 2)",
+            "INSERT INTO sales (payment_method, subtotal_cents, total_cents, second_payment_method,
+                                second_payment_cents) VALUES ('web', 5, 5, 'cash', 2)",
+            "INSERT INTO sales (payment_method, subtotal_cents, total_cents) VALUES ('gift', 5, 5)",
+        ] {
+            assert!(conn.execute(bad, []).is_err(), "{bad}");
+        }
+        // Links still point at the rebuilt tables.
+        assert!(conn.execute("DELETE FROM sales WHERE id = 3", []).is_err());
+        assert!(
+            conn.execute("DELETE FROM sale_returns WHERE id = 2", [])
+                .is_err()
         );
     }
 }

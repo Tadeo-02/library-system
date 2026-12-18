@@ -25,7 +25,8 @@ const SHEETS: [(&str, &str, &str); 5] = [
         "SELECT s.id, datetime(coalesce(s.sold_at, s.created_at), 'localtime'),
                 CASE s.status WHEN 'voided' THEN 'Anulada' ELSE 'Completada' END,
                 CASE s.payment_method WHEN 'cash' THEN 'Efectivo' WHEN 'card' THEN 'Tarjeta'
-                                      WHEN 'transfer' THEN 'Transferencia' ELSE 'Otro' END,
+                                      WHEN 'transfer' THEN 'Transferencia' WHEN 'web' THEN 'Web (ya pagado)'
+                                      ELSE 'Otro' END,
                 i.product_id, i.title, i.qty,
                 printf('%d,%02d', i.unit_price_cents / 100, i.unit_price_cents % 100),
                 printf('%d,%02d', i.discount_cents / 100, i.discount_cents % 100),
@@ -43,7 +44,8 @@ const SHEETS: [(&str, &str, &str); 5] = [
         "Devolución;Fecha;Venta;Medio;Producto;Título;Cantidad;Monto devuelto",
         "SELECT r.id, datetime(r.created_at, 'localtime'), r.sale_id,
                 CASE r.payment_method WHEN 'cash' THEN 'Efectivo' WHEN 'card' THEN 'Tarjeta'
-                                      WHEN 'transfer' THEN 'Transferencia' ELSE 'Otro' END,
+                                      WHEN 'transfer' THEN 'Transferencia' WHEN 'web' THEN 'Web (ya pagado)'
+                                      ELSE 'Otro' END,
                 i.product_id, i.title, x.qty, printf('%d,%02d', x.amount_cents / 100, x.amount_cents % 100)
            FROM sale_returns r JOIN sale_return_items x ON x.return_id = r.id
            JOIN sale_items i ON i.id = x.sale_item_id ORDER BY r.id, x.id",
@@ -179,6 +181,52 @@ mod tests {
             let columns = conn.prepare(sql).unwrap().column_count();
             assert_eq!(header.split(';').count(), columns, "{file}");
         }
+        fs::remove_dir_all(parent).unwrap();
+    }
+
+    #[test]
+    fn a_preorder_picked_up_is_exported_as_web_not_other() {
+        use crate::db::returns::{self, NewReturn, NewReturnItem};
+        use crate::db::sales::{self, NewSale, NewSaleItem, Payment};
+
+        let parent = std::env::temp_dir().join(format!("libsys-export-web-{}", std::process::id()));
+        fs::create_dir_all(&parent).unwrap();
+        let conn = open_in_memory().unwrap();
+        let p = create(&conn, &comic("Saga", "1", 1000, 3)).unwrap();
+        let s = sales::create(
+            &conn,
+            NewSale {
+                items: vec![NewSaleItem {
+                    product_id: p.id,
+                    qty: 2,
+                    discount_cents: 0,
+                }],
+                payment_method: Payment::Web,
+                second_payment: None,
+                discount_cents: 0,
+                note: None,
+                request_id: None,
+                paid_day_start: Some("2026-12-10 03:00:00".into()),
+            },
+        )
+        .unwrap();
+        returns::create(
+            &conn,
+            &NewReturn {
+                sale_id: s.id,
+                items: vec![NewReturnItem {
+                    item_id: s.items[0].id,
+                    qty: 1,
+                }],
+                payment_method: Payment::Web,
+            },
+        )
+        .unwrap();
+
+        let dir = write_all(&conn, &parent).unwrap();
+        let read = |f: &str| fs::read_to_string(dir.join(f)).unwrap();
+        assert!(read("ventas.csv").contains(";Completada;Web (ya pagado);"));
+        assert!(read("devoluciones.csv").contains(";Web (ya pagado);"));
         fs::remove_dir_all(parent).unwrap();
     }
 }

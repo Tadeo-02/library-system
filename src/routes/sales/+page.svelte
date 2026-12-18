@@ -53,6 +53,12 @@
 			<span class="label">Ventas</span>
 			<strong>{completed.length}</strong>
 		</div>
+		{#if money.web}
+			<div class="fig">
+				<span class="label">Web (ya pagado)</span>
+				<strong>{formatCents(money.web)}</strong>
+			</div>
+		{/if}
 		{#if returns.length}
 			<div class="fig">
 				<span class="label">Devoluciones</span>

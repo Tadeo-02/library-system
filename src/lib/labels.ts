@@ -9,7 +9,8 @@ export const paymentLabels: Record<Payment, string> = {
 	cash: 'Efectivo',
 	card: 'Tarjeta',
 	transfer: 'Transferencia',
-	other: 'Otro'
+	other: 'Otro',
+	web: 'Web (ya pagado)'
 };
 
 /** How a sale was paid: "Efectivo", or "Efectivo $ 5.000 + Tarjeta $ 7.000". */

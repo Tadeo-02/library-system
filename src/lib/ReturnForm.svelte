@@ -88,6 +88,7 @@
 			{:else}
 				Devolver <b>{formatCents(amount)}</b> por {paymentLabels[method]}. Los productos vuelven al
 				stock.
+				{#if method === 'web'}La plata se devuelve desde la web, no desde la caja.{/if}
 			{/if}
 		</span>
 		<button class="danger small" disabled={amount === null || saving} onclick={save}>

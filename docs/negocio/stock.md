@@ -23,14 +23,15 @@
 
 ## Preorders
 
-Decision: [0010](../decisiones/0010-preorders-sold-on-the-website.md), which replaces 0008. Not built yet: today
-the app still follows 0008.
+Decision: [0010](../decisiones/0010-preorders-sold-on-the-website.md), which replaces 0008. Built (2026-12-18):
+there is nothing to check here (rule 8), and the pickup is sales rules 24 and 25.
 
 7. Preorders are sold and prepaid on the shop's website, which doesn't sync with the app. At the counter the shop
    only makes the invoice. There are no deposits (seña). (Owner, 2026-12-16.) So the app doesn't record the
    preorder or its payment, and who prepaid is tracked by the website.
 8. When the copies arrive, the shop loads them as a `purchase` and turns off `is_preorder`. A preorder product
-   never has stock for copies that haven't arrived. `is_preorder` is only a label in the catalog.
+   never has stock for copies that haven't arrived. `is_preorder` is only a label in the catalog. The app
+   doesn't check this: it is the shop's practice, and `is_preorder` blocks nothing. (Owner, 2026-12-18.)
 9. When the customer picks up the copy, the clerk sells it in the app at the price of the day the customer paid
    on the website ([sales.md](sales.md) rules 24 and 25).
 

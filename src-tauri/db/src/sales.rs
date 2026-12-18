@@ -11,6 +11,9 @@ pub enum Payment {
     Card,
     Transfer,
     Other,
+    /// A preorder paid on the shop's website, sold when the customer picks it up (rules 24 and 25). Not money
+    /// in the drawer.
+    Web,
 }
 
 impl Payment {
@@ -20,6 +23,7 @@ impl Payment {
             Payment::Card => "card",
             Payment::Transfer => "transfer",
             Payment::Other => "other",
+            Payment::Web => "web",
         }
     }
 
@@ -29,6 +33,7 @@ impl Payment {
             "card" => Ok(Payment::Card),
             "transfer" => Ok(Payment::Transfer),
             "other" => Ok(Payment::Other),
+            "web" => Ok(Payment::Web),
             _ => Err(Error::Invalid(format!("Medio de pago desconocido: {s}"))),
         }
     }
@@ -46,6 +51,11 @@ fn check_second(first: Payment, second: Option<SecondPayment>, total: i64) -> Re
     let Some(second) = second else {
         return Ok(());
     };
+    if first == Payment::Web || second.method == Payment::Web {
+        return Err(Error::Invalid(
+            "Un retiro de preventa se paga solo con Web (ya pagado): no se divide el pago".into(),
+        ));
+    }
     if second.method == first {
         return Err(Error::Invalid(
             "Los dos medios de pago tienen que ser distintos".into(),
@@ -81,6 +91,40 @@ pub struct NewSale {
     /// saved, so a sale sent twice is saved once.
     #[serde(default)]
     pub request_id: Option<String>,
+    /// Only for a preorder picked up (rules 24 and 25), paid with `web`: when the day the customer paid on the
+    /// website started, in UTC (`YYYY-MM-DD HH:MM:SS`). Each line takes the price of that day.
+    #[serde(default)]
+    pub paid_day_start: Option<String>,
+}
+
+/// For a counter sale: `None`, or for a preorder picked up, when the day it was paid on the website started
+/// (rule 24). Checks that `web` and the payment day go together, and that the day has started (rule 25).
+pub(crate) fn paid_day(conn: &Connection, s: &NewSale) -> Result<Option<String>> {
+    match (s.payment_method, s.paid_day_start.as_deref()) {
+        (Payment::Web, Some(day)) => {
+            late_sold_at(conn, day)?;
+            Ok(Some(day.to_string()))
+        }
+        (Payment::Web, None) => Err(Error::Invalid(
+            "Elegir el día en que el cliente pagó en la web".into(),
+        )),
+        (_, Some(_)) => Err(Error::Invalid(
+            "El día del pago es solo para un retiro de preventa, pagado con Web (ya pagado)".into(),
+        )),
+        (_, None) => Ok(None),
+    }
+}
+
+/// The price a line of a counter sale takes: today's, or the payment day's for a preorder picked up (rule 24).
+pub(crate) fn counter_price(
+    conn: &Connection,
+    p: &products::Product,
+    paid_day: Option<&str>,
+) -> Result<i64> {
+    match paid_day {
+        Some(day) => price_at(conn, p.id, day),
+        None => Ok(p.price_cents),
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -218,6 +262,7 @@ pub fn create(conn: &Connection, s: NewSale) -> Result<Sale> {
     if s.items.is_empty() {
         return Err(Error::Invalid("La venta no tiene productos".into()));
     }
+    let paid = paid_day(&tx, &s)?;
     let mut lines = Vec::with_capacity(s.items.len());
     for it in &s.items {
         if it.qty <= 0 {
@@ -237,15 +282,16 @@ pub fn create(conn: &Connection, s: NewSale) -> Result<Sale> {
                 p.title, p.stock_qty
             )));
         }
-        lines.push((p, it.qty, it.discount_cents));
+        let price = counter_price(&tx, &p, paid.as_deref())?;
+        lines.push((p, it.qty, price, it.discount_cents));
     }
     let money: Vec<Line> = lines
         .iter()
-        .map(|(p, qty, discount)| Line {
+        .map(|(p, qty, price, discount)| Line {
             title: &p.title,
             kind: Some(p.kind),
             qty: *qty,
-            unit_price_cents: p.price_cents,
+            unit_price_cents: *price,
             discount_cents: *discount,
         })
         .collect();
@@ -271,11 +317,11 @@ pub fn create(conn: &Connection, s: NewSale) -> Result<Sale> {
         ],
     )?;
     let sale_id = tx.last_insert_rowid();
-    for (p, qty, discount) in &lines {
+    for (p, qty, price, discount) in &lines {
         tx.execute(
             "INSERT INTO sale_items (sale_id, product_id, title, qty, unit_price_cents, discount_cents, line_total_cents)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![sale_id, p.id, p.title, qty, p.price_cents, discount, p.price_cents * qty - discount],
+            params![sale_id, p.id, p.title, qty, price, discount, price * qty - discount],
         )?;
         tx.execute(
             "INSERT INTO stock_movements (product_id, qty_delta, reason, sale_id) VALUES (?1, ?2, 'sale', ?3)",
@@ -829,6 +875,7 @@ mod tests {
             discount_cents: discount,
             note: None,
             request_id: None,
+            paid_day_start: None,
         }
     }
 
@@ -1495,5 +1542,95 @@ mod tests {
         assert_eq!(get_product(&conn, a.id).unwrap().stock_qty, 5);
         assert!(void(&conn, s.id).is_err());
         assert!(matches!(void(&conn, 999), Err(Error::NotFound)));
+    }
+
+    /// A preorder picked up, paid on the website on the day that started at `paid` (rules 24 and 25).
+    fn pickup(paid: &str, items: &[(i64, i64)]) -> NewSale {
+        NewSale {
+            payment_method: Payment::Web,
+            paid_day_start: Some(paid.into()),
+            ..sale(items, 0)
+        }
+    }
+
+    #[test]
+    fn a_preorder_picked_up_takes_the_price_of_its_payment_day_and_counts_today() {
+        let conn = open_in_memory().unwrap();
+        let a = create_product(&conn, &comic("A", "1", 1200, 2)).unwrap();
+        // 1000 until the 10th after hours, 1200 since.
+        changed_at(&conn, a.id, 1000, "2026-12-10 23:00:00");
+        let s = create(&conn, pickup("2026-12-10 03:00:00", &[(a.id, 1)])).unwrap();
+        assert_eq!(s.payment_method, "web");
+        assert_eq!((s.items[0].unit_price_cents, s.total_cents), (1000, 1000));
+        // It counts on the pickup day, today.
+        let today: String = conn
+            .query_row("SELECT date('now', 'localtime')", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(list_for_day(&conn, &today).unwrap()[0].id, s.id);
+        assert_eq!(get_product(&conn, a.id).unwrap().stock_qty, 1);
+        // A counter sale: short stock is refused (rule 3).
+        assert!(create(&conn, pickup("2026-12-10 03:00:00", &[(a.id, 2)])).is_err());
+        // Voiding gives the stock back as usual.
+        void(&conn, s.id).unwrap();
+        assert_eq!(get_product(&conn, a.id).unwrap().stock_qty, 2);
+    }
+
+    #[test]
+    fn a_preorder_picked_up_has_the_same_discounts_and_cap() {
+        let conn = open_in_memory().unwrap();
+        let a = create_product(&conn, &comic("A", "1", 1000, 5)).unwrap();
+        let s = NewSale {
+            discount_cents: 101,
+            ..pickup("2026-12-10 03:00:00", &[(a.id, 1)])
+        };
+        assert!(create(&conn, s).unwrap_err().to_string().contains("10 %"));
+        let s = NewSale {
+            discount_cents: 100,
+            ..pickup("2026-12-10 03:00:00", &[(a.id, 1)])
+        };
+        assert_eq!(create(&conn, s).unwrap().total_cents, 900);
+    }
+
+    #[test]
+    fn web_goes_with_a_payment_day_never_in_the_future_and_never_split() {
+        let conn = open_in_memory().unwrap();
+        let a = create_product(&conn, &comic("A", "1", 1000, 9)).unwrap();
+        let future: String = conn
+            .query_row("SELECT datetime('now', '+1 hours')", [], |r| r.get(0))
+            .unwrap();
+        let bad = [
+            // Web without its day.
+            NewSale {
+                payment_method: Payment::Web,
+                ..sale(&[(a.id, 1)], 0)
+            },
+            // A payment day without web.
+            NewSale {
+                paid_day_start: Some("2026-12-10 03:00:00".into()),
+                ..sale(&[(a.id, 1)], 0)
+            },
+            pickup(&future, &[(a.id, 1)]),
+            pickup("ayer", &[(a.id, 1)]),
+            // Never a second method, either way round.
+            NewSale {
+                second_payment: by(Payment::Cash, 300),
+                ..pickup("2026-12-10 03:00:00", &[(a.id, 1)])
+            },
+            NewSale {
+                second_payment: by(Payment::Web, 300),
+                ..sale(&[(a.id, 1)], 0)
+            },
+        ];
+        for s in bad {
+            assert!(create(&conn, s).is_err());
+        }
+        // A fair sale is never paid on the website.
+        let fair = LateSale {
+            second_payment: by(Payment::Web, 300),
+            ..late("2026-12-10 03:00:00", &[(a.id, 1)], 0)
+        };
+        assert!(create_late(&conn, fair).is_err());
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM sales"), 0);
+        assert_eq!(get_product(&conn, a.id).unwrap().stock_qty, 9);
     }
 }
