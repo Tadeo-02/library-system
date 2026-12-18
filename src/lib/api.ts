@@ -3,7 +3,8 @@ import { invoke } from '@tauri-apps/api/core';
 export type Kind = 'book' | 'comic' | 'other';
 export type StockReason = 'purchase' | 'return' | 'adjustment' | 'loss';
 export type PriceMode = 'set' | 'amount' | 'percent';
-export type Payment = 'cash' | 'card' | 'transfer' | 'other';
+/** `web`: a preorder paid on the website, sold at pickup (sales rules 24 and 25). Never a second method. */
+export type Payment = 'cash' | 'card' | 'transfer' | 'other' | 'web';
 
 export type Role = 'author' | 'writer' | 'artist' | 'colorist' | 'cover' | 'translator' | 'other';
 
@@ -289,6 +290,8 @@ export interface NewSale {
 	note?: string;
 	/** From `newRequestId()`. The same id again returns the sale already saved. */
 	request_id: string;
+	/** Only with `web`, from `dayStartUtc`: the day the customer paid on the website (sales rule 24). */
+	paid_day_start?: string;
 }
 
 /** Online mode on this PC (decision 0009). */

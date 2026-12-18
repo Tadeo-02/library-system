@@ -52,12 +52,21 @@
 		.then((s) => (online = s.online))
 		.catch(() => {});
 
-	const methods = Object.entries(paymentLabels) as [Payment, string][];
+	// `web` is only for a preorder picked up, never picked by hand (sales rule 25).
+	const methods = (Object.entries(paymentLabels) as [Payment, string][]).filter(
+		([m]) => m !== 'web'
+	);
 
 	// A fair sale, loaded later from its sheet (sales rules 17 to 21): it counts on the fair's day and takes
 	// that day's prices. The mode stays on for the next sale, to load a whole sheet.
 	let fair = $state(false);
 	let fairDay = $state('');
+	// A preorder paid on the website, picked up now (sales rules 24 and 25): it counts today, takes the prices
+	// of the payment day and is paid with `web` only. It is one customer: the mode goes off after the sale.
+	let pickup = $state(false);
+	let paidDay = $state('');
+	/** The day whose prices the sale takes, if not today's. */
+	const priceDay = $derived(fair ? fairDay : pickup ? paidDay : '');
 	/** The prices of `day`, for the screen. Only an answer for the day shown now is kept. */
 	let dayPrices = $state.raw<{ day: string; prices: Record<number, number> }>({
 		day: '',
@@ -65,31 +74,31 @@
 	});
 	$effect(() => {
 		const ids = cart.map((l) => l.product.id);
-		const day = fairDay;
-		if (!fair || !day || !ids.length) return;
+		const day = priceDay;
+		if (!day || !ids.length) return;
 		api
 			.pricesOnDay(dayStartUtc(day), ids)
 			.then((list) => {
-				if (day !== fairDay) return;
+				if (day !== priceDay) return;
 				dayPrices = {
 					day,
 					prices: Object.fromEntries(list.map((p) => [p.product_id, p.price_cents]))
 				};
 			})
 			.catch((e) => {
-				if (day === fairDay) error = String(e);
+				if (day === priceDay) error = String(e);
 			});
 	});
-	/** Every line has its price of the fair's day: until then the total isn't the one the sale will take. */
+	/** Every line has its price of that day: until then the total isn't the one the sale will take. */
 	const pricesReady = $derived(
-		!fair ||
-			(!!fairDay &&
-				dayPrices.day === fairDay &&
+		(!fair && !pickup) ||
+			(!!priceDay &&
+				dayPrices.day === priceDay &&
 				cart.every((l) => dayPrices.prices[l.product.id] !== undefined))
 	);
 	/** The cart with the prices the sale will take. */
 	const priced = $derived(
-		fair && pricesReady
+		(fair || pickup) && pricesReady
 			? cart.map((l) => ({
 					...l,
 					product: { ...l.product, price_cents: dayPrices.prices[l.product.id] }
@@ -105,12 +114,22 @@
 	// One id per sale attempt: sending the same sale again (F12 pressed twice) reuses the id, and the
 	// sale is saved once. A change to the cart, discount or payment makes a new sale with a new id.
 	const requestId = $derived.by(() => {
-		void JSON.stringify([cart, discount, payment, second, splitTyped, fair, fairDay]);
+		void JSON.stringify([
+			cart,
+			discount,
+			payment,
+			second,
+			splitTyped,
+			fair,
+			fairDay,
+			pickup,
+			paidDay
+		]);
 		return newRequestId();
 	});
 	// A change to the sale is a new sale: the question goes away.
 	$effect(() => {
-		void JSON.stringify([cart, discount, payment, second, splitTyped]);
+		void JSON.stringify([cart, discount, payment, second, splitTyped, pickup, paidDay]);
 		askShort = false;
 	});
 
@@ -192,6 +211,10 @@
 			error = 'Elegir el día de la feria: hoy o un día anterior.';
 			return;
 		}
+		if (pickup && (!paidDay || paidDay > today())) {
+			error = 'Elegir el día en que el cliente pagó en la web: hoy o un día anterior.';
+			return;
+		}
 		try {
 			lastSale = fair
 				? await api.createLateSale({
@@ -203,13 +226,22 @@
 						request_id: requestId
 					})
 				: await api.createSale(
-						{
-							items,
-							payment_method: payment,
-							second_payment,
-							discount_cents: discountCents,
-							request_id: requestId
-						},
+						pickup
+							? {
+									items,
+									payment_method: 'web',
+									second_payment: null,
+									discount_cents: discountCents,
+									request_id: requestId,
+									paid_day_start: dayStartUtc(paidDay)
+								}
+							: {
+									items,
+									payment_method: payment,
+									second_payment,
+									discount_cents: discountCents,
+									request_id: requestId
+								},
 						allowShort
 					);
 			cart = [];
@@ -217,6 +249,8 @@
 			discount = '';
 			payment = 'cash';
 			closeSplit();
+			pickup = false;
+			paidDay = '';
 			scanBox.focus();
 		} catch (err) {
 			if (isShortStockError(err)) askShort = true;
@@ -273,7 +307,7 @@
 			<p class="ok" role="status">
 				{lastSale.pending
 					? 'Venta guardada, por enviar'
-					: `${fair ? 'Venta de feria' : 'Venta'} #${lastSale.id} guardada`}:
+					: `${fair ? 'Venta de feria' : lastSale.payment_method === 'web' ? 'Retiro de preventa' : 'Venta'} #${lastSale.id} guardada`}:
 				{formatCents(lastSale.total_cents)} ({paymentText(lastSale)}).
 			</p>
 		{/if}
@@ -405,7 +439,7 @@
 	<aside class="pay">
 		<div class="block fair" class:on={fair}>
 			<label>
-				<input type="checkbox" bind:checked={fair} />
+				<input type="checkbox" bind:checked={fair} onchange={() => fair && (pickup = false)} />
 				<span class="label">Venta de feria</span>
 			</label>
 			{#if fair}
@@ -420,6 +454,32 @@
 				</p>
 			{/if}
 		</div>
+		<div class="block fair" class:on={pickup}>
+			<label>
+				<input
+					type="checkbox"
+					bind:checked={pickup}
+					onchange={() => {
+						if (pickup) {
+							fair = false;
+							closeSplit();
+						}
+					}}
+				/>
+				<span class="label">Retiro de preventa (pagada en la web)</span>
+			</label>
+			{#if pickup}
+				<label class="line">
+					<span class="label">Día del pago en la web</span>
+					<input type="date" bind:value={paidDay} max={today()} />
+				</label>
+				<p class="muted">
+					{paidDay
+						? 'Cuenta hoy y lleva los precios que había al empezar el día del pago.'
+						: 'Elegir el día en que el cliente pagó para ver sus precios.'}
+				</p>
+			{/if}
+		</div>
 		<div class="block">
 			<div class="line">
 				<span class="label">Subtotal</span><span class="sub">{formatCents(sub)}</span>
@@ -429,50 +489,57 @@
 				<input id="discount" class="num" bind:value={discount} placeholder="0" />
 			</div>
 		</div>
-		<fieldset class="block">
-			<legend class="label">Medio de pago</legend>
-			<div class="methods">
-				{#each methods as [value, label] (value)}
-					<label class:on={payment === value}>
-						<input
-							type="radio"
-							name="payment"
-							{value}
-							bind:group={payment}
-							onchange={keepMethodsApart}
-						/>
-						{label}
-					</label>
-				{/each}
+		{#if pickup}
+			<div class="block">
+				<span class="label">Medio de pago</span>
+				<p class="web">Web (ya pagado). No es plata de la caja.</p>
 			</div>
-			{#if split}
-				<div class="line">
-					<label class="label" for="second">Segundo medio</label>
-					<select id="second" bind:value={second}>
-						{#each methods.filter(([m]) => m !== payment) as [value, label] (value)}
-							<option {value}>{label}</option>
-						{/each}
-					</select>
+		{:else}
+			<fieldset class="block">
+				<legend class="label">Medio de pago</legend>
+				<div class="methods">
+					{#each methods as [value, label] (value)}
+						<label class:on={payment === value}>
+							<input
+								type="radio"
+								name="payment"
+								{value}
+								bind:group={payment}
+								onchange={keepMethodsApart}
+							/>
+							{label}
+						</label>
+					{/each}
 				</div>
-				<div class="line">
-					<label class="label" for="split">Con {paymentLabels[split.typedMethod]}</label>
-					<input
-						id="split"
-						class="num"
-						bind:this={splitBox}
-						bind:value={splitTyped}
-						placeholder="0"
-					/>
-				</div>
-				<div class="line">
-					<span class="label">Con {paymentLabels[split.restMethod]}</span>
-					<output class="sub">{split.rest === null ? '—' : formatCents(split.rest)}</output>
-				</div>
-				<button type="button" class="secondary small" onclick={closeSplit}>Un solo medio</button>
-			{:else}
-				<button type="button" class="secondary small" onclick={openSplit}>Dividir pago</button>
-			{/if}
-		</fieldset>
+				{#if split}
+					<div class="line">
+						<label class="label" for="second">Segundo medio</label>
+						<select id="second" bind:value={second}>
+							{#each methods.filter(([m]) => m !== payment) as [value, label] (value)}
+								<option {value}>{label}</option>
+							{/each}
+						</select>
+					</div>
+					<div class="line">
+						<label class="label" for="split">Con {paymentLabels[split.typedMethod]}</label>
+						<input
+							id="split"
+							class="num"
+							bind:this={splitBox}
+							bind:value={splitTyped}
+							placeholder="0"
+						/>
+					</div>
+					<div class="line">
+						<span class="label">Con {paymentLabels[split.restMethod]}</span>
+						<output class="sub">{split.rest === null ? '—' : formatCents(split.rest)}</output>
+					</div>
+					<button type="button" class="secondary small" onclick={closeSplit}>Un solo medio</button>
+				{:else}
+					<button type="button" class="secondary small" onclick={openSplit}>Dividir pago</button>
+				{/if}
+			</fieldset>
+		{/if}
 		<div class="total">
 			<span class="label">Total a cobrar</span>
 			<output class="big">{formatCents(Math.max(total, 0))}</output>
@@ -495,6 +562,10 @@
 		display: flex;
 		align-items: center;
 		gap: 8px;
+	}
+	.web {
+		margin: 6px 0 0;
+		font-weight: 700;
 	}
 	.fair p {
 		margin: 6px 0 0;

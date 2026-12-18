@@ -9,8 +9,8 @@
    short, nothing is saved. In online mode, see rules 14 and 16.
 4. Prices come from the product as it was when the sale really happened. At the counter, that is the moment of
    the sale. The sale keeps the title and unit price of each line, so later price changes never change old
-   sales. Not built yet: a sale made offline uses the PC's copy (rule 16), a sale loaded late uses that day's
-   price (rule 20), and a preorder picked up uses the price of the day it was paid on the website (rule 24).
+   sales. A sale made offline uses the PC's copy (rule 16), a sale loaded late uses that day's price (rule
+   20), and a preorder picked up uses the price of the day it was paid on the website (rule 24).
    (Owner, 2026-12-16.)
 5. `total = subtotal − discount`. The subtotal is the sum of the line totals, each one already less its own
    discount (rule 9). The sale discount is an amount in cents, from 0 up to the subtotal. (Owner, 2026-12-17.)
@@ -49,8 +49,8 @@
     used two methods, all of it goes back by one of them, picked at the time of the return. The app only records
     the method; it doesn't check it against cash in the drawer. (Owner, 2026-12-16.)
 
-Methods today: `cash` Efectivo, `card` Tarjeta, `transfer` Transferencia, `other` Otro. Not built yet: `web`
-"Web (ya pagado)", for preorders paid on the website (rule 25).
+Methods today: `cash` Efectivo, `card` Tarjeta, `transfer` Transferencia, `other` Otro, and `web` "Web (ya
+pagado)", only for preorders paid on the website (rule 25).
 
 ## Online mode (built; on once there is a server: PR 5)
 
@@ -109,7 +109,7 @@ started here in UTC, because the server's clock may be in another time zone.
     shares add up to the discount exactly. Returning part of a line gives back its share per unit, worked out
     the same way. (Owner, 2026-12-16.)
 
-## Preorders picked up (not built yet)
+## Preorders picked up (built)
 
 Decision: [0010](../decisiones/0010-preorders-sold-on-the-website.md).
 
@@ -121,6 +121,16 @@ Decision: [0010](../decisiones/0010-preorders-sold-on-the-website.md).
     - It counts on the pickup day, but its money is not money in the drawer: day totals show `web` apart.
     - Voiding it or returning part of it gives the stock back as usual. The money goes back through the
       website, not the drawer: by rule 13 the same method is `web`, and the app only records it.
+    - The screen Ventas keeps every sale in "Total del día", `web` ones too, and shows the `web` part apart in
+      its own box, "Web (ya pagado)". (Owner, 2026-12-18.)
+    - It is a counter sale: stock is checked as in rule 3. In online mode it works without a connection and goes
+      into the queue like any sale (rule 14); the PC takes the price of the payment day from its own copy.
+      (Owner, 2026-12-18.)
+    - The payment day can't be in the future.
+
+Built on the screen Vender, option "Retiro de preventa (pagada en la web)". `NewSale.paid_day_start` is when the
+payment day started here in UTC; it goes only with `web`, and the app refuses one without the other. The mode goes
+off after each sale. `sales` and `sale_returns` accept `web` from migration 0014.
 
 ## Offline sales reaching the server (built; on once there is a server: PR 5)
 

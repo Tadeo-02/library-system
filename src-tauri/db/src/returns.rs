@@ -215,6 +215,7 @@ mod tests {
                 discount_cents,
                 note: None,
                 request_id: None,
+                paid_day_start: None,
             },
         )
         .unwrap()
@@ -285,6 +286,7 @@ mod tests {
                 discount_cents: 0,
                 note: None,
                 request_id: None,
+                paid_day_start: None,
             },
         )
         .unwrap();
@@ -349,6 +351,7 @@ mod tests {
                 discount_cents: 0,
                 note: None,
                 request_id: None,
+                paid_day_start: None,
             },
         )
         .unwrap();

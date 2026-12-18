@@ -1,6 +1,6 @@
 # 0010 Preorders are sold on the website; the app records the pickup
 
-Status: accepted (owner, 2026-12-16), except invoicing (to confirm with the accountant). Not built. Replaces 0008.
+Status: accepted (owner, 2026-12-16), except invoicing (to confirm with the accountant). Built (2026-12-18). Replaces 0008.
 
 **Context.** Preorders are sold and prepaid on the shop's website, which has its own system and doesn't sync
 with the app. At the counter the shop only makes the invoice. (Owner, 2026-12-16.) Decision 0008 assumed the

@@ -40,6 +40,8 @@ pub fn queue_sale(conn: &Connection, s: NewSale, allow_short: bool) -> Result<Sa
     }
     let tx = conn.unchecked_transaction()?;
     let now: String = tx.query_row("SELECT datetime('now')", [], |r| r.get(0))?;
+    // A preorder picked up takes the price of its payment day from the copy (sales rule 25).
+    let paid = sales::paid_day(&tx, &s)?;
     let mut items = Vec::with_capacity(s.items.len());
     for it in &s.items {
         let p = products::get(&tx, it.product_id).map_err(|e| match e {
@@ -47,11 +49,12 @@ pub fn queue_sale(conn: &Connection, s: NewSale, allow_short: bool) -> Result<Sa
             Error::NotFound => Error::Invalid("Ese producto no está en el catálogo".into()),
             e => e,
         })?;
+        let unit_price_cents = sales::counter_price(&tx, &p, paid.as_deref())?;
         items.push(SentSaleItem {
             product_id: p.id,
             title: p.title,
             qty: it.qty,
-            unit_price_cents: p.price_cents,
+            unit_price_cents,
             discount_cents: it.discount_cents,
             kind: Some(p.kind),
         });
@@ -351,6 +354,7 @@ mod tests {
             discount_cents: 0,
             note: None,
             request_id: Some(request_id.into()),
+            paid_day_start: None,
         }
     }
 
@@ -377,6 +381,32 @@ mod tests {
         queue_sale(&conn, sale(&R1.to_uppercase(), &[(a.id, 1)]), false).unwrap();
         assert_eq!(outbox_rows(&conn), 1);
         assert_eq!(counts(&conn).unwrap().pending, 1);
+    }
+
+    #[test]
+    fn a_queued_preorder_pickup_takes_the_payment_days_price_from_the_copy() {
+        let conn = open_in_memory().unwrap();
+        let a = create(&conn, &comic("Saga", "1", 1500, 2)).unwrap();
+        conn.execute(
+            "INSERT INTO price_changes (product_id, old_price_cents, new_price_cents, created_at)
+             VALUES (?1, 1200, 1500, '2026-12-10 23:00:00')",
+            [a.id],
+        )
+        .unwrap();
+        let pickup = NewSale {
+            payment_method: Payment::Web,
+            paid_day_start: Some("2026-12-10 03:00:00".into()),
+            ..sale(R1, &[(a.id, 1)])
+        };
+        let s = queue_sale(&conn, pickup, false).unwrap();
+        assert_eq!((s.payment_method.as_str(), s.total_cents), ("web", 1200));
+        // Without its day it is refused at the counter, before the queue.
+        let no_day = NewSale {
+            payment_method: Payment::Web,
+            ..sale(R2, &[(a.id, 1)])
+        };
+        assert!(queue_sale(&conn, no_day, false).is_err());
+        assert_eq!(outbox_rows(&conn), 1);
     }
 
     #[test]
