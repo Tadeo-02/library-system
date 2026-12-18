@@ -307,7 +307,9 @@
 			<p class="ok" role="status">
 				{lastSale.pending
 					? 'Venta guardada, por enviar'
-					: `${fair ? 'Venta de feria' : lastSale.payment_method === 'web' ? 'Retiro de preventa' : 'Venta'} #${lastSale.id} guardada`}:
+					: lastSale.payment_method === 'web'
+						? `Retiro de preventa #${lastSale.id} guardado`
+						: `${fair ? 'Venta de feria' : 'Venta'} #${lastSale.id} guardada`}:
 				{formatCents(lastSale.total_cents)} ({paymentText(lastSale)}).
 			</p>
 		{/if}
