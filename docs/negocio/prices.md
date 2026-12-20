@@ -55,6 +55,19 @@ ask the owner before changing these rules.
     products, apart from the publisher's (they are bought because the publisher no longer has them), and they
     never carry a discount. (Owner, 2026-12-16.)
 
+## Cost and markup (built)
+
+11. Every product (book, comic or merch) can have its **cost** (`cost_cents`) in the form. It is typed by hand,
+    in pesos like the price. The cost of a purchase still never changes it (stock rule 13). (Owner, 2026-12-19.)
+12. Empty or $0 means "no cost": the database already keeps 0 when there is none. (Owner, 2026-12-19.)
+13. The form shows the **markup on cost** ("recargo"): (price − cost) ÷ cost, as a whole percentage. Cost $1.000
+    and price $1.600 show 60 %. Without a cost it says "Sin costo". A price below the cost shows a negative
+    percentage and blocks nothing. (Owner, 2026-12-19.)
+14. Cost and markup show only in the product form, never in lists: a customer can see the counter's screen.
+    (Owner, 2026-12-19.)
+15. A price never comes from the cost: there is no "cost + %" mode. The shop doesn't price that way (question 15
+    to the shop, owner, 2026-12-19), and a book's or comic's price is the publisher's PVP (rule 8).
+
 ## Rounding
 
 - There is no legal rule or common convention for how a shop rounds its own prices in Argentina.

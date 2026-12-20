@@ -39,6 +39,8 @@ export interface ProductDetail extends Product {
 	pages: number | null;
 	/** YYYY-MM-DD */
 	release_date: string | null;
+	/** 0 means "no cost". Only in the form, never in lists (prices rule 14). */
+	cost_cents: number;
 	contributors: Contributor[];
 	tag_ids: number[];
 }
@@ -67,6 +69,8 @@ export interface ProductFields {
 	release_date: string | null;
 	is_preorder: boolean;
 	price_cents: number;
+	/** 0 means "no cost" (prices rules 11 and 12). */
+	cost_cents: number;
 	tag_ids: number[];
 	/** Save even if another product has the same ISBN or barcode. */
 	allow_shared_code?: boolean;
