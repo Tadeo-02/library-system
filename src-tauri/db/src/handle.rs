@@ -90,6 +90,10 @@ pub fn handle(conn: &Connection, name: &str, args: Value) -> Result<Value> {
             let a: UpdateProduct = parse(name, args)?;
             to_json(products::update(conn, a.id, &a.product)?)
         }
+        "add_sizes" => {
+            let a: AddSizes = parse(name, args)?;
+            to_json(products::add_sizes(conn, a.id, &a.sizes)?)
+        }
         "adjust_stock" => {
             let a: AdjustStock = parse(name, args)?;
             to_json(stock::adjust(
@@ -226,6 +230,12 @@ struct CreateProduct {
 struct UpdateProduct {
     id: i64,
     product: products::Fields,
+}
+
+#[derive(Deserialize)]
+struct AddSizes {
+    id: i64,
+    sizes: Vec<products::NewSize>,
 }
 
 #[derive(Deserialize)]

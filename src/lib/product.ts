@@ -8,8 +8,21 @@ export function seriesLabel(p: Pick<Product, 'series' | 'issue_number' | 'volume
 
 /** Edition and variant, unless the title already says it. Tells apart products that share a code. */
 export function editionLabel(p: Pick<Product, 'title' | 'edition' | 'variant'>): string {
-	const title = p.title.toLowerCase();
-	return [p.edition, p.variant].filter((s) => s && !title.includes(s.toLowerCase())).join(' · ');
+	return [p.edition, p.variant].filter((s) => s && !hasWords(p.title, s)).join(' · ');
+}
+
+/** Whether `text` has `words` as whole words, case ignored: "Remera Batman" doesn't have the size "M". */
+function hasWords(text: string, words: string): boolean {
+	const escaped = words.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	return new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}($|[^\\p{L}\\p{N}])`, 'iu').test(text);
+}
+
+/** Sizes typed as "S, M, L" (catalog rule 16). Empty ones, as from a comma left at the end, are dropped. */
+export function parseSizes(text: string): string[] {
+	return text
+		.split(',')
+		.map((s) => s.trim())
+		.filter(Boolean);
 }
 
 /** Contributors to edit. Older products only have the author text, "Moore; Gibbons". */

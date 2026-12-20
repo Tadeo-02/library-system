@@ -23,10 +23,29 @@
 13. Merch categories are an open list: the shop can add new ones from the form. (Owner, 2026-12-16.)
 14. The merch form and filters show only the Categoría, Marca and Personaje tag groups. (Owner, 2026-12-16.)
 
+## Merch sizes and colors (built)
+
+16. **Sizes and colors** ("talles"): each size or color of a merch item is its own product, with its own internal
+    code and stock, and the size in `variant`. In the form of a saved merch item, "Agregar talles" takes a list
+    separated by commas (`S, M, L, XL` or `Negra S, Negra M`) and the initial stock of each (0 if left empty).
+    Each one is created as a new product. (Owner, 2026-12-19.)
+17. New sizes copy from the original its title, price, cost and its Categoría, Marca and Personaje tags. After
+    that each one is edited on its own, its price too. (Owner, 2026-12-19.)
+18. "Agregar talles" is refused while the original has no size: the app asks to write it first, so no item of the
+    group is left without one. (Owner, 2026-12-19.)
+19. Two merch products with the same title can't have the same size, case ignored. Saving one is refused, in the
+    form and in "Agregar talles". If one size of the list is refused, none is created. Every way of loading a
+    product goes through this check, so no repeated size can be loaded (owner, 2026-12-19). Only active products
+    count (rule 8): no screen deactivates products today. When one is built, decide whether inactive ones count too
+    (to-do in Trailhead). (Owner, 2026-12-19.)
+20. Sizes are listed together, in the order they were created. (Owner, 2026-12-19.)
+21. Sizes are only for merch. Variant covers of books and comics work as before. Sizes and colors are free text:
+    there is no size × color table. (Owner, 2026-12-19.)
+
 ## Not built yet
 
 15. Renaming or removing a category. Rule 13 allows editing the list, but today the app can only add.
 
 ## Not decided
 
-- Merch sizes and labels: see `docs/merch.md` until it is resolved.
+- Merch labels: see `docs/merch.md` until it is resolved.

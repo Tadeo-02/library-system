@@ -1,6 +1,6 @@
 # Merchandising
 
-Plan para vender tazas, remeras, juguetes y otros artículos que no son libros ni cómics. HU-33 está hecha; el resto, todavía no.
+Plan para vender tazas, remeras, juguetes y otros artículos que no son libros ni cómics. HU-33 y HU-34 están hechas; el resto, todavía no.
 
 Es una venta secundaria del local, con su propia sección en la app. Se vende en la misma pantalla **Vender** y con el
 mismo stock, copias e historial que el resto.
@@ -12,13 +12,14 @@ mismo stock, copias e historial que el resto.
 - **Código interno** para todo producto: un número que la app asigna sola al cargarlo. Se escribe a mano para
   buscar y cobrar. El merch no tiene ISBN ni código de barras.
 - El merch no puede ser preventa, y un libro o cómic no puede pasar a merch.
+- **Talles y colores** (HU-34): cada talle es un producto propio. El botón **Agregar talles** crea varios de una
+  vez desde un artículo. Reglas: catálogo 16 a 21.
 - La base de datos ya tiene lugar para el **costo** (`cost_cents`), pero ninguna pantalla lo usa todavía.
 
 ## Qué falta
 
 | Falta                       | Por qué importa                                                                                            |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Talles y colores            | Una remera en S, M y L son tres stocks distintos. Hay que cargarlas rápido y verlas juntas.                |
 | Códigos propios y etiquetas | Mucho merch no trae código. Sin código, en caja hay que buscarlo a mano.                                   |
 | Costo y margen              | El merch se suele poner a precio desde el costo. Sirve también para saber cuánto deja.                     |
 | Ventas separadas            | Para saber cuánto vende el merch, aparte de libros y cómics.                                               |

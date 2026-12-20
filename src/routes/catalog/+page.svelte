@@ -15,7 +15,7 @@
 	import { purchaseTotal, unitCost } from '#lib/cost.ts';
 	import { count, reasonLabel } from '#lib/labels.ts';
 	import { formatCents } from '#lib/money.ts';
-	import { noFilters, seriesLabel, toFilter } from '#lib/product.ts';
+	import { noFilters, parseSizes, seriesLabel, toFilter } from '#lib/product.ts';
 	import ProductFilters from '#lib/ProductFilters.svelte';
 	import ProductForm from '#lib/ProductForm.svelte';
 	import ProductName from '#lib/ProductName.svelte';
@@ -45,6 +45,11 @@
 	let purchaseDay = $state('');
 	const costQty = $derived(Math.abs(Math.trunc(Number(qty))));
 	const costTotal = $derived(purchaseTotal(cost, costMode, costQty));
+
+	// Other sizes of a merch item (catalog rules 16 to 21): "M, L, XL" and the initial stock of each.
+	let sizesText = $state('');
+	let sizeStock = $state<Record<string, number | null>>({});
+	const newSizes = $derived(parseSizes(sizesText));
 
 	let latest = 0;
 	async function load() {
@@ -82,6 +87,10 @@
 		try {
 			const [detail, moves] = await Promise.all([api.productDetail(id), api.stockMovements(id)]);
 			creating = false;
+			if (selected?.id !== id) {
+				sizesText = '';
+				sizeStock = {};
+			}
 			selected = detail;
 			movements = moves;
 		} catch (e) {
@@ -117,6 +126,36 @@
 			notice = `Se agregó "${p.title}".`;
 		} catch (e) {
 			saveFailed(e, () => create({ ...fields, allow_shared_code: true }, initialStock));
+		}
+	}
+
+	async function addSizes(e: SubmitEvent) {
+		e.preventDefault();
+		if (!selected) return;
+		clearMessages();
+		if (!newSizes.length) {
+			error = 'Escribir los talles, separados por comas';
+			return;
+		}
+		const stocks = newSizes.map((v) => Math.trunc(Number(sizeStock[v] || 0)));
+		if (stocks.some((n) => !Number.isFinite(n) || n < 0)) {
+			error = 'El stock de cada talle tiene que ser 0 o más';
+			return;
+		}
+		try {
+			const added = await api.addSizes(
+				selected.id,
+				newSizes.map((variant, i) => ({ variant, initial_stock: stocks[i] }))
+			);
+			sizesText = '';
+			sizeStock = {};
+			await load();
+			notice =
+				added.length === 1
+					? `Se agregó el talle ${added[0].variant}.`
+					: `Se agregaron ${added.length} talles: ${added.map((p) => p.variant).join(', ')}.`;
+		} catch (err) {
+			error = String(err);
 		}
 	}
 
@@ -299,6 +338,39 @@
 				</tbody>
 			</table>
 
+			{#if selected.kind === 'other'}
+				<h2>Talles</h2>
+				{#if selected.variant}
+					<form class="sizes" onsubmit={addSizes}>
+						<label>
+							<span class="label">Talles nuevos</span>
+							<input bind:value={sizesText} placeholder="M, L, XL" />
+						</label>
+						{#each newSizes as size, i (i)}
+							<label>
+								<span class="label">Stock {size}</span>
+								<input
+									class="num"
+									type="number"
+									min="0"
+									placeholder="0"
+									bind:value={sizeStock[size]}
+								/>
+							</label>
+						{/each}
+						<p class="muted">
+							Cada talle es un producto nuevo, con su código interno. Copia título, precio, costo y
+							etiquetas de este ({selected.variant}).
+						</p>
+						<div><button>Agregar talles</button></div>
+					</form>
+				{:else}
+					<p class="muted">
+						Para agregar talles, primero escribir el talle de este artículo en Variante y guardar.
+					</p>
+				{/if}
+			{/if}
+
 			<h2>Datos</h2>
 			{#key selected.id}
 				<ProductForm
@@ -366,6 +438,18 @@
 		display: flex;
 		align-items: center;
 		gap: 6px;
+	}
+	.sizes {
+		display: grid;
+		gap: 6px;
+	}
+	.sizes label {
+		display: grid;
+		grid-template-columns: 8em minmax(0, 1fr);
+		align-items: center;
+	}
+	.sizes p {
+		margin: 0;
 	}
 	.move input.num {
 		width: auto;

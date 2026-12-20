@@ -8,7 +8,7 @@
 | internal code (`sku`)           | Código interno        | A number the app gives each product. Merch's only code; books have an ISBN too.        |
 | tag, tag group                  | Etiqueta              | Fixed groups: Tipo, Origen, Marca, Línea, Personaje, Género, Edad, Categoría.          |
 | contributor                     | Autor                 | A person with a role on a product: writer, artist, colorist, cover…                    |
-| variant                         | Variante              | Variant cover, or size/color for merch.                                                |
+| variant                         | Variante, Talle       | Variant cover, or size/color for merch (catalog rules 16 to 21).                       |
 | preorder (`is_preorder`)        | Preventa              | Sold and prepaid on the website before it arrives. See [stock.md](stock.md).           |
 | payment method `web`            | Web (ya pagado)       | A preorder paid on the website, sold at pickup. Not drawer money.                      |
 | sale, sale item                 | Venta                 | A completed checkout and its lines. Lines keep the title and price of that moment.     |

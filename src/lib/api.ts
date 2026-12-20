@@ -71,6 +71,12 @@ export interface NewProduct extends ProductFields {
 	initial_stock: number;
 }
 
+/** One size for `addSizes` (catalog rule 16). */
+export interface NewSize {
+	variant: string;
+	initial_stock: number;
+}
+
 export interface Filter {
 	kind?: Kind | null;
 	price_cents?: number | null;
@@ -343,6 +349,8 @@ export const api = {
 	createProduct: (product: NewProduct) => call<Product>('create_product', { product }),
 	updateProduct: (id: number, product: ProductFields) =>
 		call<Product>('update_product', { id, product }),
+	/** Other sizes of a merch item, each a new product copied from it (catalog rules 16 to 19). All or none. */
+	addSizes: (id: number, sizes: NewSize[]) => call<Product[]>('add_sizes', { id, sizes }),
 	/**
 	 * A purchase needs its total cost (stock rule 13), and may carry when its real day started here, in UTC,
 	 * if it was sold at a fair (sales rule 18). Other reasons take neither.
