@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import { SvelteSet } from 'svelte/reactivity';
 	import {
 		api,
@@ -129,7 +130,10 @@
 
 <div class="layout">
 	<section class="list">
-		<h1>Cambiar precios</h1>
+		<div class="title">
+			<h1>Cambiar precios</h1>
+			<a class="import" href={resolve('/prices/import')}>Importar lista de una editorial</a>
+		</div>
 		<p class="muted intro">
 			Elegir productos (por ejemplo, todos los que tienen el mismo precio, o una línea entera) y
 			después fijar un precio, sumar o restar un monto, o cambiar por porcentaje.
@@ -249,6 +253,12 @@
 </div>
 
 <style>
+	.title {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 12px;
+	}
 	.layout {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) 420px;

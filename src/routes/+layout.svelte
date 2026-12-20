@@ -118,7 +118,13 @@
 				{#if version}<span class="version">v{version}</span>{/if}
 			</strong>
 			{#each tabs as t (t.path)}
-				<a href={resolve(t.path)} aria-current={page.url.pathname === t.path ? 'page' : undefined}>
+				<a
+					href={resolve(t.path)}
+					aria-current={page.url.pathname === t.path ||
+					(t.path !== '/' && page.url.pathname.startsWith(`${t.path}/`))
+						? 'page'
+						: undefined}
+				>
 					{t.label} <kbd>{t.key}</kbd>
 				</a>
 			{/each}

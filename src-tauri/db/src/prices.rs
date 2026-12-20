@@ -151,6 +151,173 @@ fn set_prices(tx: &Connection, batch_id: i64, prices: &[(i64, i64)]) -> Result<A
     Ok(Applied { batch_id, changed })
 }
 
+/// One row of a publisher's price list, as read from the file (rules 16 to 18): its code and its new price.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ListRow {
+    pub code: String,
+    pub price_cents: i64,
+}
+
+/// A product a row of the list matched.
+#[derive(Debug, Clone, Serialize)]
+pub struct ImportLine {
+    /// The row of the list, counted from 0 in what was sent.
+    pub row: usize,
+    pub product_id: i64,
+    pub title: String,
+    pub kind: Kind,
+    pub code: String,
+    pub old_price_cents: i64,
+    /// The price in the list.
+    pub list_price_cents: i64,
+    /// What the product will cost: the list's price, merch rounded (rule 5).
+    pub new_price_cents: i64,
+    /// The code is shared with other products, e.g. variant covers (rule 22).
+    pub shared: bool,
+}
+
+/// What importing a list would do (rules 19, 21 and 22). The `Vec<usize>` are rows of the list.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct ImportPreview {
+    pub lines: Vec<ImportLine>,
+    /// Products that already have the list's price: left out.
+    pub unchanged: usize,
+    /// Rows whose code is in no product: to load by hand.
+    pub missing: Vec<usize>,
+    /// Rows with a code a spreadsheet rounded (catalog rule 4): not used.
+    pub rounded: Vec<usize>,
+    /// Rows that give one product two different prices: not used.
+    pub repeated: Vec<usize>,
+}
+
+/// Match each row of a publisher's list with the products that have its code as ISBN or barcode. Saves nothing.
+pub fn preview_import(conn: &Connection, rows: &[ListRow]) -> Result<ImportPreview> {
+    if rows.is_empty() {
+        return Err(Error::Invalid(
+            "La lista no tiene filas con código y precio. Revisar las columnas elegidas".into(),
+        ));
+    }
+    let mut out = ImportPreview::default();
+    let mut stmt = conn.prepare(
+        "SELECT id, title, kind, price_cents FROM products
+          WHERE active = 1 AND (isbn = ?1 OR barcode = ?1)
+          ORDER BY title COLLATE NOCASE, id",
+    )?;
+    // Each product once: the row that set its price, and that price.
+    let mut taken: std::collections::HashMap<i64, (usize, i64)> = Default::default();
+    let mut unchanged_ids = std::collections::HashSet::new();
+    // Products the list gives two different prices: they don't change (rule 21).
+    let mut bad = std::collections::HashSet::new();
+    for (row, r) in rows.iter().enumerate() {
+        if r.price_cents < 0 {
+            return Err(Error::Invalid(format!(
+                "El precio de la fila {} es negativo. Revisar la columna del precio",
+                row + 1
+            )));
+        }
+        let code = products::clean_code(&r.code);
+        if products::is_rounded_code(&code) || code.to_ascii_lowercase().contains("e+") {
+            out.rounded.push(row);
+            continue;
+        }
+        let found: Vec<(i64, String, String, i64)> = stmt
+            .query_map([&code], |x| {
+                Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        if found.is_empty() {
+            out.missing.push(row);
+            continue;
+        }
+        let shared = found.len() > 1;
+        for (id, title, kind, old) in found {
+            if let Some(&(first, price)) = taken.get(&id) {
+                if price != r.price_cents {
+                    out.repeated.extend([first, row]);
+                    bad.insert(id);
+                }
+                continue;
+            }
+            taken.insert(id, (row, r.price_cents));
+            let kind = match kind.as_str() {
+                "other" => Kind::Other,
+                "comic" => Kind::Comic,
+                _ => Kind::Book,
+            };
+            let new = new_price(old, Mode::Set, r.price_cents, kind)?;
+            if new == old {
+                unchanged_ids.insert(id);
+                continue;
+            }
+            out.lines.push(ImportLine {
+                row,
+                product_id: id,
+                title,
+                kind,
+                code: code.clone(),
+                old_price_cents: old,
+                list_price_cents: r.price_cents,
+                new_price_cents: new,
+                shared,
+            });
+        }
+    }
+    out.repeated.sort_unstable();
+    out.repeated.dedup();
+    // Only the product given two prices stays out: other products those rows matched still change.
+    out.lines.retain(|l| !bad.contains(&l.product_id));
+    unchanged_ids.retain(|id| !bad.contains(id));
+    out.unchanged = unchanged_ids.len();
+    Ok(out)
+}
+
+/// One price to set from a list: the list's price, before rounding.
+#[derive(Debug, Clone, Deserialize)]
+pub struct ImportPrice {
+    pub product_id: i64,
+    pub price_cents: i64,
+}
+
+/// Set the prices of a publisher's list (rule 20): one bulk change of kind `import`, all or nothing, with the
+/// file's name as its note. It can be undone like any other. Merch is rounded (rule 5), books and comics never.
+pub fn apply_import(
+    conn: &Connection,
+    prices: &[ImportPrice],
+    note: Option<&str>,
+) -> Result<Applied> {
+    if prices.is_empty() {
+        return Err(Error::Invalid("No hay precios para cambiar".into()));
+    }
+    let mut seen = std::collections::HashSet::new();
+    let tx = conn.unchecked_transaction()?;
+    let mut new = Vec::with_capacity(prices.len());
+    for p in prices {
+        if !seen.insert(p.product_id) {
+            return Err(Error::Invalid(
+                "Un producto aparece dos veces en la lista. Revisar la lista".into(),
+            ));
+        }
+        let product = products::get(&tx, p.product_id)?;
+        if p.price_cents < 0 {
+            return Err(Error::Invalid(format!(
+                "\"{}\": el precio no puede ser negativo",
+                product.title
+            )));
+        }
+        new.push((
+            p.product_id,
+            new_price(product.price_cents, Mode::Set, p.price_cents, product.kind)?,
+        ));
+    }
+    tx.execute(
+        "INSERT INTO price_change_batches (mode, value, note) VALUES ('import', 0, ?1)",
+        [note.map(str::trim).filter(|n| !n.is_empty())],
+    )?;
+    let applied = set_prices(&tx, tx.last_insert_rowid(), &new)?;
+    tx.commit()?;
+    Ok(applied)
+}
+
 /// One bulk change in the history.
 #[derive(Debug, Clone, Serialize)]
 pub struct Batch {
@@ -253,6 +420,160 @@ mod tests {
     use super::*;
     use crate::open_in_memory;
     use crate::products::{create, get, tests::comic};
+
+    fn row(code: &str, price: i64) -> ListRow {
+        ListRow {
+            code: code.into(),
+            price_cents: price,
+        }
+    }
+
+    fn with_code(conn: &Connection, title: &str, isbn: &str, price: i64) -> i64 {
+        let mut p = comic(title, "1", price, 0);
+        p.fields.isbn = Some(isbn.into());
+        p.fields.allow_shared_code = true;
+        create(conn, &p).unwrap().id
+    }
+
+    #[test]
+    fn a_publishers_list_matches_by_isbn_and_reports_what_it_cant_use() {
+        let conn = open_in_memory().unwrap();
+        let saga = with_code(&conn, "Saga", "9789877245585", 1_000_000);
+        with_code(&conn, "Akira", "9788410007017", 2_000_000);
+        // Variant covers share a code (rule 22).
+        let a = with_code(&conn, "Batman #1", "9789871234567", 500_000);
+        let b = with_code(&conn, "Batman #1 Variante", "9789871234567", 600_000);
+        let mut by_barcode = comic("Spawn", "1", 300_000, 0);
+        by_barcode.fields.barcode = Some("7791234567890".into());
+        let spawn = create(&conn, &by_barcode).unwrap().id;
+
+        let preview = preview_import(
+            &conn,
+            &[
+                row("978-987-724-558-5", 1_150_000), // hyphens don't matter (rule 18)
+                row("9788410007017", 2_000_000),     // same price: left out (rule 19)
+                row("9789871234567", 550_000),
+                row("7791234567890", 250_000), // lower: still applied (rule 19)
+                row("9789999999999", 100_000), // not in the catalog (rule 21)
+                row("9789880000000", 100_000), // rounded by a spreadsheet (rule 18)
+                row("9.78988E+12", 100_000),
+            ],
+        )
+        .unwrap();
+        let lines: Vec<_> = preview
+            .lines
+            .iter()
+            .map(|l| (l.product_id, l.old_price_cents, l.new_price_cents, l.shared))
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                (saga, 1_000_000, 1_150_000, false),
+                (a, 500_000, 550_000, true),
+                (b, 600_000, 550_000, true),
+                (spawn, 300_000, 250_000, false),
+            ]
+        );
+        assert_eq!(preview.unchanged, 1);
+        assert_eq!(preview.missing, [4]);
+        assert_eq!(preview.rounded, [5, 6]);
+        assert!(preview.repeated.is_empty());
+        // Nothing saved yet.
+        assert_eq!(get(&conn, saga).unwrap().price_cents, 1_000_000);
+    }
+
+    #[test]
+    fn a_product_given_two_prices_by_the_list_is_left_out() {
+        let conn = open_in_memory().unwrap();
+        with_code(&conn, "Saga", "9789877245585", 1_000_000);
+        let akira = with_code(&conn, "Akira", "9788410007017", 2_000_000);
+        let preview = preview_import(
+            &conn,
+            &[
+                row("9789877245585", 1_100_000),
+                row("9788410007017", 2_100_000),
+                row("9789877245585", 1_200_000),
+                row("9788410007017", 2_100_000), // the same price twice is fine
+            ],
+        )
+        .unwrap();
+        assert_eq!(preview.repeated, [0, 2]);
+        let ids: Vec<_> = preview.lines.iter().map(|l| l.product_id).collect();
+        assert_eq!(ids, [akira]);
+        assert!(preview_import(&conn, &[]).is_err());
+    }
+
+    #[test]
+    fn a_repeated_row_still_changes_the_other_products_it_matched() {
+        let conn = open_in_memory().unwrap();
+        // P has the code as ISBN and another as barcode; Q has P's ISBN as its barcode.
+        let mut p = comic("P", "1", 1_000_000, 0);
+        p.fields.isbn = Some("9789877245585".into());
+        p.fields.barcode = Some("7791234567890".into());
+        let p = create(&conn, &p).unwrap().id;
+        let mut q = comic("Q", "1", 1_000_000, 0);
+        q.fields.barcode = Some("9789877245585".into());
+        q.fields.allow_shared_code = true;
+        let q = create(&conn, &q).unwrap().id;
+        let preview = preview_import(
+            &conn,
+            &[
+                row("9789877245585", 1_100_000),
+                row("7791234567890", 1_200_000),
+            ],
+        )
+        .unwrap();
+        assert_eq!(preview.repeated, [0, 1]);
+        let ids: Vec<_> = preview.lines.iter().map(|l| l.product_id).collect();
+        assert_eq!(ids, [q]);
+        assert_ne!(ids, [p]);
+    }
+
+    #[test]
+    fn importing_is_one_change_that_rounds_only_merch_and_can_be_undone() {
+        let conn = open_in_memory().unwrap();
+        let saga = with_code(&conn, "Saga", "9789877245585", 1_000_000);
+        let cup = create(&conn, &comic("Taza", "1", 1_000_000, 0)).unwrap().id;
+        conn.execute("UPDATE products SET kind = 'other' WHERE id = ?1", [cup])
+            .unwrap();
+        let prices = [
+            ImportPrice {
+                product_id: saga,
+                price_cents: 1_123_450,
+            },
+            ImportPrice {
+                product_id: cup,
+                price_cents: 1_123_450,
+            },
+        ];
+        let applied = apply_import(&conn, &prices, Some("aumentos-ivrea.xlsx")).unwrap();
+        assert_eq!(applied.changed, 2);
+        assert_eq!(get(&conn, saga).unwrap().price_cents, 1_123_450); // a book: never rounded
+        assert_eq!(get(&conn, cup).unwrap().price_cents, 1_120_000); // merch: to $ 100
+        let batch = &history(&conn, 10).unwrap()[0];
+        assert_eq!(batch.mode, "import");
+        assert_eq!(batch.note.as_deref(), Some("aumentos-ivrea.xlsx"));
+
+        undo(&conn, applied.batch_id, false).unwrap();
+        assert_eq!(get(&conn, saga).unwrap().price_cents, 1_000_000);
+
+        // All or nothing: one bad price changes none.
+        let bad = [
+            ImportPrice {
+                product_id: saga,
+                price_cents: 1_500_000,
+            },
+            ImportPrice {
+                product_id: cup,
+                price_cents: -1,
+            },
+        ];
+        assert!(apply_import(&conn, &bad, None).is_err());
+        assert_eq!(get(&conn, saga).unwrap().price_cents, 1_000_000);
+        assert!(apply_import(&conn, &[], None).is_err());
+        let twice = [prices[0].clone(), prices[0].clone()];
+        assert!(apply_import(&conn, &twice, None).is_err());
+    }
 
     #[test]
     fn computes_new_prices() {
