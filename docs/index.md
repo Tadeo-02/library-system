@@ -28,4 +28,4 @@ code must work.
 - `PRODUCT.md` and `DESIGN.md`: who uses the app and how it looks. Read before UI work.
 - Kept until their questions are answered, then deleted: `docs/merch.md`, `docs/preguntas-local.md`.
 - Kept until it is built, then deleted: `docs/arquitectura-2-pcs.md`, the plan for decision 0009.
-- For the shop, in Spanish: `docs/continuidad.md`, `docs/instalar-windows.md`.
+- For the shop, in Spanish: `docs/manual.md` (day-to-day use), `docs/continuidad.md`, `docs/instalar-windows.md`.

@@ -46,6 +46,11 @@ export interface ProductDetail extends Product {
 /** An update replaces every field, so always send them all. */
 export interface ProductFields {
 	kind: Kind;
+	/**
+	 * Internal code typed in, e.g. the one from the old system (catalog rule 9). Empty: the next number when
+	 * creating, unchanged when editing.
+	 */
+	sku: string | null;
 	isbn: string | null;
 	barcode: string | null;
 	title: string;

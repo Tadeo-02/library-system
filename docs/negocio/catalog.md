@@ -12,10 +12,14 @@
 6. Tags live in fixed groups, so "Batman" the character never mixes with a series or a line.
 7. Pages and series total are more than 0 if set. The release date is a real `YYYY-MM-DD`.
 8. Products with `active = 0` are left out of search, scan and export. No screen sets it today.
-9. **Internal code** (`sku`, "Código interno"): a plain number the app gives every product when it is created,
-   so it never repeats. Nobody types it in or picks it: it is the next number after the highest one. Books and
-   comics have one too, besides their ISBN. Clerks type it by hand to find a product on the sale screen or in
-   search; it isn't printed as a barcode. (Owner, 2026-12-16.) Products from before got their id as their code.
+9. **Internal code** (`sku`, "Código interno"): a plain number that never repeats. Every product has one, books
+   and comics too, besides their ISBN. When a product is created with the field empty, the app gives it the next
+   number after the highest one: 1, 2, 3… When it is created, the old code from the shop's previous system (the
+   one on the sticker) can be typed in instead, and it can be corrected later in the form. Only digits, 6 at
+   most; leading zeros are dropped, so `045213` is saved and found as `45213`. A code
+   another product has is refused. Left empty when editing, the code stays as it was. Clerks type it by hand to
+   find a product on the sale screen or in search; it isn't printed as a barcode. (Owner, 2026-12-16 and
+   2026-12-19.) Products from before got their id as their code.
 10. Merch has no ISBN and no barcode: its only code is the internal code. Saving merch with an ISBN or a barcode is refused;
     the form doesn't show either field. (Owner, 2026-12-16.)
 11. Merch is never a preorder. Saving it as one is refused. (Owner, 2026-12-16.)
@@ -42,10 +46,11 @@
 21. Sizes are only for merch. Variant covers of books and comics work as before. Sizes and colors are free text:
     there is no size × color table. (Owner, 2026-12-19.)
 
+## Labels
+
+22. The app doesn't print labels. The shop writes the internal code by hand on a sticker on each merch item: only
+    the code, no title, price or barcode. (Owner, 2026-12-19.)
+
 ## Not built yet
 
 15. Renaming or removing a category. Rule 13 allows editing the list, but today the app can only add.
-
-## Not decided
-
-- Merch labels: see `docs/merch.md` until it is resolved.
