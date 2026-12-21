@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { editableContributors, editionLabel, noFilters, seriesLabel, toFilter } from './product.ts';
+import {
+	editableContributors,
+	editionLabel,
+	noFilters,
+	parseSizes,
+	seriesLabel,
+	toFilter
+} from './product.ts';
 import { testProduct } from './testing.ts';
 
 describe('product labels', () => {
@@ -17,6 +24,17 @@ describe('product labels', () => {
 			variant: 'Variante 2'
 		});
 		expect(editionLabel(p)).toBe('Variante 2');
+	});
+
+	it('shows a size even when its letter is inside the title', () => {
+		expect(editionLabel(testProduct({ title: 'Remera Batman', variant: 'M' }))).toBe('M');
+		expect(editionLabel(testProduct({ title: 'Remera Batman (M)', variant: 'm' }))).toBe('');
+		expect(editionLabel(testProduct({ title: 'Saga Deluxe', variant: 'Lux' }))).toBe('Lux');
+	});
+
+	it('reads a list of sizes separated by commas', () => {
+		expect(parseSizes(' S, M ,Negra L, ')).toEqual(['S', 'M', 'Negra L']);
+		expect(parseSizes(' , ')).toEqual([]);
 	});
 });
 

@@ -1,6 +1,6 @@
 # Merchandising
 
-Plan para vender tazas, remeras, juguetes y otros artículos que no son libros ni cómics. HU-33 está hecha; el resto, todavía no.
+Plan para vender tazas, remeras, juguetes y otros artículos que no son libros ni cómics. HU-33, HU-34 y HU-35 están hechas; el resto, todavía no.
 
 Es una venta secundaria del local, con su propia sección en la app. Se vende en la misma pantalla **Vender** y con el
 mismo stock, copias e historial que el resto.
@@ -9,20 +9,22 @@ mismo stock, copias e historial que el resto.
 
 - Clase **Merch**, con **Categoría** obligatoria (la lista se puede ampliar), **Marca** y **Personaje** (HU-33).
 - Ficha corta: título, precio, stock, código interno, variante y etiquetas.
-- **Código interno** para todo producto: un número que la app asigna sola al cargarlo. Se escribe a mano para
-  buscar y cobrar. El merch no tiene ISBN ni código de barras.
+- **Código interno** para todo producto: un número corto que la app asigna sola al cargarlo, o el que ya tenía en
+  el sistema viejo (HU-35). Se escribe a mano para buscar y cobrar. El merch no tiene ISBN ni código de barras.
+- **Etiquetas:** el local escribe el código interno a mano en una etiqueta pegada. La app no imprime etiquetas
+  (catálogo regla 22).
 - El merch no puede ser preventa, y un libro o cómic no puede pasar a merch.
+- **Talles y colores** (HU-34): cada talle es un producto propio. El botón **Agregar talles** crea varios de una
+  vez desde un artículo. Reglas: catálogo 16 a 21.
 - La base de datos ya tiene lugar para el **costo** (`cost_cents`), pero ninguna pantalla lo usa todavía.
 
 ## Qué falta
 
-| Falta                       | Por qué importa                                                                                            |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Talles y colores            | Una remera en S, M y L son tres stocks distintos. Hay que cargarlas rápido y verlas juntas.                |
-| Códigos propios y etiquetas | Mucho merch no trae código. Sin código, en caja hay que buscarlo a mano.                                   |
-| Costo y margen              | El merch se suele poner a precio desde el costo. Sirve también para saber cuánto deja.                     |
-| Ventas separadas            | Para saber cuánto vende el merch, aparte de libros y cómics.                                               |
-| IVA                         | Los libros están exentos y el merch paga 21 %. Importa si la app factura (HU-04). Lo confirma el contador. |
+| Falta            | Por qué importa                                                                                            |
+| ---------------- | ---------------------------------------------------------------------------------------------------------- |
+| Costo y margen   | El merch se suele poner a precio desde el costo. Sirve también para saber cuánto deja.                     |
+| Ventas separadas | Para saber cuánto vende el merch, aparte de libros y cómics.                                               |
+| IVA              | Los libros están exentos y el merch paga 21 %. Importa si la app factura (HU-04). Lo confirma el contador. |
 
 ## Cómo se haría
 
@@ -35,9 +37,6 @@ mismo stock, copias e historial que el resto.
 - **Talles y colores:** cada combinación es un producto propio, con su stock y su código, y el talle o color en el
   campo `variant`, que ya existe. Un botón **Agregar talles** crea varios de una vez desde uno ("Remera Batman" →
   S, M, L, XL). En las listas se ven juntos.
-- **Código interno:** ya existe (un número que asigna la app). Las etiquetas, si se hacen, lo muestran.
-- **Etiquetas:** una hoja A4 con etiquetas (título, precio, código de barras) para imprimir en una impresora común.
-  Impresora de etiquetas, solo si el local tiene una.
 - **Costo y margen:** costo en la ficha, y en **Precios** un modo nuevo: "precio = costo + %". Se puede ver el margen.
 - **Ventas por clase:** en **Ventas** (`F4`), el total del día separado en libros, cómics y merch.
 
@@ -50,7 +49,7 @@ siguen planas y livianas.
 | ----- | -------- | ----------------------------------------------------- | ------- |
 | 1     | HU-33    | Sección Merch: clase propia, categoría y ficha simple | Mediano |
 | 2     | HU-34    | Talles y colores                                      | Mediano |
-| 3     | HU-35    | Código interno y etiquetas para imprimir              | Mediano |
+| 3     | HU-35    | Código interno, también el del sistema viejo          | Chico   |
 | 4     | HU-36    | Ventas del día separadas por clase                    | Chico   |
 | 5     | HU-37    | Costo, margen y precio desde el costo                 | Chico   |
 

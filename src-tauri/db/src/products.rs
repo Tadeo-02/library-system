@@ -79,6 +79,9 @@ pub struct Detail {
 #[serde(default)]
 pub struct Fields {
     pub kind: Kind,
+    /// The internal code (catalog rule 9), e.g. the one on the sticker from the shop's old system. Empty means
+    /// "the next number" when creating and "keep it" when editing, so it is the one field an update doesn't clear.
+    pub sku: Option<String>,
     pub isbn: Option<String>,
     pub barcode: Option<String>,
     pub title: String,
@@ -269,6 +272,16 @@ fn write_fields(conn: &Connection, id: i64, f: &Fields) -> Result<()> {
             "Elegir una categoría para el merch: taza, remera, juguete…".into(),
         ));
     }
+    // The form sends the code back on every save: only a changed one is checked, so an automatic code longer
+    // than what can be typed (rule 9) never blocks editing.
+    let current: Option<String> =
+        conn.query_row("SELECT sku FROM products WHERE id = ?1", [id], |r| r.get(0))?;
+    let sku = match blank_to_none(&f.sku) {
+        Some(typed) if Some(typed) != current.as_deref() => {
+            Some(checked_internal_code(conn, id, typed)?)
+        }
+        _ => None,
+    };
     let isbn = checked_code(&f.isbn)?;
     let barcode = checked_code(&f.barcode)?;
     if f.kind == Kind::Other && (isbn.is_some() || barcode.is_some()) {
@@ -278,6 +291,11 @@ fn write_fields(conn: &Connection, id: i64, f: &Fields) -> Result<()> {
     }
     if f.kind == Kind::Other && f.is_preorder {
         return Err(Error::Invalid("El merch no puede ser preventa".into()));
+    }
+    if f.kind == Kind::Other
+        && let Some(size) = blank_to_none(&f.variant)
+    {
+        check_size_free(conn, id, title, size)?;
     }
     if !f.allow_shared_code {
         for code in [&isbn, &barcode].into_iter().flatten() {
@@ -296,7 +314,7 @@ fn write_fields(conn: &Connection, id: i64, f: &Fields) -> Result<()> {
                     issue_number = :issue_number, volume = :volume, series_total = :series_total,
                     edition = :edition, variant = :variant, format = :format, pages = :pages,
                     release_date = :release_date, is_preorder = :is_preorder,
-                    price_cents = :price_cents, updated_at = datetime('now')
+                    price_cents = :price_cents, sku = COALESCE(:sku, sku), updated_at = datetime('now')
               WHERE id = :id",
     )?
     .execute(named_params! {
@@ -318,8 +336,139 @@ fn write_fields(conn: &Connection, id: i64, f: &Fields) -> Result<()> {
         ":release_date": release_date,
         ":is_preorder": f.is_preorder,
         ":price_cents": f.price_cents,
+        ":sku": sku,
     })?;
     tags::set(conn, id, &f.tag_ids)
+}
+
+/// Longest internal code that can be typed in (catalog rule 9). Longer ones would also break the next automatic
+/// number, which is counted as an integer.
+const MAX_CODE_DIGITS: usize = 6;
+
+/// Catalog rule 9: an internal code typed in is only digits, 6 at most, without leading zeros ("045213" is saved
+/// as "45213"), and no other product has it. Returns it as it is saved.
+fn checked_internal_code(conn: &Connection, id: i64, typed: &str) -> Result<String> {
+    if !typed.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(Error::Invalid(
+            "El código interno lleva solo números. Revisar lo escrito".into(),
+        ));
+    }
+    let sku = typed.trim_start_matches('0');
+    if sku.is_empty() {
+        return Err(Error::Invalid(
+            "El código interno no puede ser 0. Escribir otro número o dejarlo vacío".into(),
+        ));
+    }
+    if sku.len() > MAX_CODE_DIGITS {
+        return Err(Error::Invalid(format!(
+            "El código interno lleva {MAX_CODE_DIGITS} números como mucho. Revisar lo escrito"
+        )));
+    }
+    let other: Option<String> = conn
+        .query_row(
+            "SELECT title FROM products WHERE sku = ?1 AND id <> ?2",
+            params![sku, id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match other {
+        Some(title) => Err(Error::Invalid(format!(
+            "El código interno {sku} ya lo tiene \"{title}\". Usar otro"
+        ))),
+        None => Ok(sku.to_owned()),
+    }
+}
+
+/// Catalog rule 19: two merch products with the same title never have the same size, case ignored. Compared in
+/// Rust, because SQLite's `NOCASE` ignores case only for ASCII: "Única" and "ÚNICA" would pass.
+fn check_size_free(conn: &Connection, id: i64, title: &str, size: &str) -> Result<()> {
+    let (title_key, size_key) = (title.to_lowercase(), size.to_lowercase());
+    let mut stmt = conn.prepare_cached(
+        "SELECT title, variant FROM products
+          WHERE active = 1 AND id <> ?1 AND kind = 'other' AND variant IS NOT NULL",
+    )?;
+    let mut rows = stmt.query([id])?;
+    while let Some(r) = rows.next()? {
+        let (t, v): (String, String) = (r.get(0)?, r.get(1)?);
+        if t.to_lowercase() == title_key && v.to_lowercase() == size_key {
+            return Err(Error::Invalid(format!(
+                "Ya hay un \"{title}\" en talle {size}. Usar otro talle"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// One size to add with `add_sizes`.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct NewSize {
+    pub variant: String,
+    #[serde(default)]
+    pub initial_stock: i64,
+}
+
+/// Catalog rules 16 to 18: create other sizes of a merch item, each its own product with its own internal code
+/// and stock. They copy its title, price, cost and its Categoría, Marca and Personaje tags. All or nothing.
+pub fn add_sizes(conn: &Connection, id: i64, sizes: &[NewSize]) -> Result<Vec<Product>> {
+    let tx = conn.unchecked_transaction()?;
+    let original = get(&tx, id)?;
+    if original.kind != Kind::Other {
+        return Err(Error::Invalid(
+            "Solo el merch tiene talles. Para una tapa variante, cargar un producto nuevo".into(),
+        ));
+    }
+    if blank_to_none(&original.variant).is_none() {
+        return Err(Error::Invalid(
+            "Primero escribir el talle de este artículo en Variante y guardarlo".into(),
+        ));
+    }
+    if sizes.is_empty() {
+        return Err(Error::Invalid(
+            "Escribir los talles, separados por comas".into(),
+        ));
+    }
+    let tag_ids: Vec<i64> = tx
+        .prepare(
+            "SELECT pt.tag_id FROM product_tags pt
+               JOIN tags t ON t.id = pt.tag_id JOIN tag_groups g ON g.id = t.group_id
+              WHERE pt.product_id = ?1 AND g.key IN ('category', 'brand', 'character')
+              ORDER BY pt.tag_id",
+        )?
+        .query_map([id], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let cost_cents: i64 =
+        tx.query_row("SELECT cost_cents FROM products WHERE id = ?1", [id], |r| {
+            r.get(0)
+        })?;
+    let mut ids = Vec::with_capacity(sizes.len());
+    for size in sizes {
+        if size.variant.trim().is_empty() {
+            return Err(Error::Invalid(
+                "Hay un talle vacío en la lista. Borrar la coma que sobra".into(),
+            ));
+        }
+        let new_id = insert(
+            &tx,
+            &NewProduct {
+                fields: Fields {
+                    kind: Kind::Other,
+                    title: original.title.clone(),
+                    variant: Some(size.variant.clone()),
+                    price_cents: original.price_cents,
+                    tag_ids: tag_ids.clone(),
+                    ..Fields::default()
+                },
+                initial_stock: size.initial_stock,
+            },
+        )?;
+        tx.execute(
+            "UPDATE products SET cost_cents = ?1 WHERE id = ?2",
+            params![cost_cents, new_id],
+        )?;
+        ids.push(new_id);
+    }
+    tx.commit()?;
+    ids.into_iter().map(|id| get(conn, id)).collect()
 }
 
 fn ensure_publisher(conn: &Connection, name: &str) -> Result<i64> {
@@ -605,6 +754,62 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_old_internal_code_can_be_typed_in_and_never_repeats() {
+        let conn = open_in_memory().unwrap();
+        let mut old = comic("Saga", "1", 399, 1);
+        old.fields.sku = Some(" 45213 ".into());
+        let a = create(&conn, &old).unwrap();
+        assert_eq!(a.sku.as_deref(), Some("45213"));
+        assert_eq!(find_by_code(&conn, "45213").unwrap()[0].id, a.id);
+        // The next automatic one follows the highest.
+        let b = create(&conn, &comic("Saga", "2", 399, 1)).unwrap();
+        assert_eq!(b.sku.as_deref(), Some("45214"));
+
+        // Only digits, and never one another product has.
+        old.fields.sku = Some("A-12".into());
+        let error = create(&conn, &old).unwrap_err().to_string();
+        assert!(error.contains("solo números"), "{error}");
+        old.fields.sku = Some("45214".into());
+        let error = create(&conn, &old).unwrap_err().to_string();
+        assert!(error.contains("ya lo tiene"), "{error}");
+
+        // Leading zeros go away, so "045214" is the same code. Six digits at most, and never 0.
+        old.fields.sku = Some("045214".into());
+        assert!(create(&conn, &old).is_err());
+        old.fields.sku = Some("0099".into());
+        assert_eq!(create(&conn, &old).unwrap().sku.as_deref(), Some("99"));
+        old.fields.sku = Some("1234567".into());
+        let error = create(&conn, &old).unwrap_err().to_string();
+        assert!(error.contains("6 números"), "{error}");
+        old.fields.sku = Some("000".into());
+        assert!(create(&conn, &old).is_err());
+        old.fields.sku = Some("999999".into());
+        create(&conn, &old).unwrap();
+        let next = create(&conn, &comic("Saga", "3", 399, 1)).unwrap();
+        assert_eq!(next.sku.as_deref(), Some("1000000"));
+        // That longer automatic code doesn't block editing the product.
+        let mut keep = comic("Saga", "3", 450, 0).fields;
+        keep.sku = next.sku.clone();
+        assert_eq!(update(&conn, next.id, &keep).unwrap().price_cents, 450);
+
+        // Left empty when editing, it stays; typed in, it changes.
+        let mut edit = comic("Saga", "2", 499, 0).fields;
+        assert_eq!(
+            update(&conn, b.id, &edit).unwrap().sku.as_deref(),
+            Some("45214")
+        );
+        edit.sku = Some("45213".into());
+        assert!(update(&conn, b.id, &edit).is_err());
+        edit.sku = Some("45214".into());
+        update(&conn, b.id, &edit).unwrap(); // its own code again is fine
+        edit.sku = Some("777".into());
+        assert_eq!(
+            update(&conn, b.id, &edit).unwrap().sku.as_deref(),
+            Some("777")
+        );
+    }
+
+    #[test]
     fn merch_has_no_isbn_no_preorder_and_books_dont_turn_into_merch() {
         let conn = open_in_memory().unwrap();
         let category = tags::ensure(&conn, "category", "Taza").unwrap();
@@ -641,6 +846,166 @@ pub(crate) mod tests {
         let error = update(&conn, book.id, &fields).unwrap_err().to_string();
         assert!(error.contains("no puede pasar a merch"), "{error}");
         assert_eq!(get(&conn, book.id).unwrap().kind, Kind::Comic);
+    }
+
+    fn tshirt(conn: &Connection, size: Option<&str>) -> NewProduct {
+        let category = tags::ensure(conn, "category", "Remera").unwrap();
+        let brand = tags::ensure(conn, "brand", "DC").unwrap();
+        let character = tags::ensure(conn, "character", "Batman").unwrap();
+        NewProduct {
+            fields: Fields {
+                kind: Kind::Other,
+                title: "Remera Batman".into(),
+                variant: size.map(Into::into),
+                price_cents: 2_500_000,
+                tag_ids: vec![category, brand, character],
+                ..Fields::default()
+            },
+            initial_stock: 2,
+        }
+    }
+
+    fn sizes(list: &[(&str, i64)]) -> Vec<NewSize> {
+        list.iter()
+            .map(|(v, n)| NewSize {
+                variant: (*v).into(),
+                initial_stock: *n,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn add_sizes_copies_the_original_and_each_size_has_its_own_code_and_stock() {
+        let conn = open_in_memory().unwrap();
+        let s = create(&conn, &tshirt(&conn, Some("S"))).unwrap();
+        conn.execute(
+            "UPDATE products SET cost_cents = 1200000 WHERE id = ?1",
+            [s.id],
+        )
+        .unwrap();
+        // A tag outside the merch groups isn't copied (rule 17).
+        let genre = tags::ensure(&conn, "genre", "Acción").unwrap();
+        conn.execute(
+            "INSERT INTO product_tags (product_id, tag_id) VALUES (?1, ?2)",
+            [s.id, genre],
+        )
+        .unwrap();
+
+        let added = add_sizes(&conn, s.id, &sizes(&[("M", 3), ("L", 0)])).unwrap();
+        assert_eq!(added.len(), 2);
+        for (p, (size, stock)) in added.iter().zip([("M", 3), ("L", 0)]) {
+            assert_eq!(p.title, "Remera Batman");
+            assert_eq!(p.kind, Kind::Other);
+            assert_eq!(p.variant.as_deref(), Some(size));
+            assert_eq!(p.stock_qty, stock);
+            assert_eq!(p.price_cents, 2_500_000);
+            assert_ne!(p.sku, s.sku);
+            let cost: i64 = conn
+                .query_row(
+                    "SELECT cost_cents FROM products WHERE id = ?1",
+                    [p.id],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(cost, 1_200_000);
+            let mut want = tags::for_product(&conn, s.id).unwrap();
+            want.retain(|&t| t != genre);
+            assert_eq!(tags::for_product(&conn, p.id).unwrap(), want);
+        }
+        assert_ne!(added[0].sku, added[1].sku);
+
+        // Each one is edited on its own after that.
+        let mut m = tshirt(&conn, Some("M")).fields;
+        m.price_cents = 2_800_000;
+        update(&conn, added[0].id, &m).unwrap();
+        assert_eq!(get(&conn, s.id).unwrap().price_cents, 2_500_000);
+
+        // Listed together, in the order they were created (rule 20).
+        create(&conn, &comic("Remera de papel", "1", 100, 0)).unwrap();
+        let found = search(&conn, "remera batman", &Filter::default(), 10).unwrap();
+        let listed: Vec<_> = found.items.iter().map(|p| p.variant.as_deref()).collect();
+        assert_eq!(listed, [Some("S"), Some("M"), Some("L")]);
+    }
+
+    #[test]
+    fn add_sizes_needs_merch_with_a_size_and_a_list() {
+        let conn = open_in_memory().unwrap();
+        let bare = create(&conn, &tshirt(&conn, None)).unwrap();
+        let error = add_sizes(&conn, bare.id, &sizes(&[("M", 0)]))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("Primero escribir el talle"), "{error}");
+
+        let s = create(&conn, &tshirt(&conn, Some("S"))).unwrap();
+        let error = add_sizes(&conn, s.id, &[]).unwrap_err().to_string();
+        assert!(error.contains("separados por comas"), "{error}");
+
+        let mut book = comic("Saga", "1", 100, 0);
+        book.fields.variant = Some("Tapa B".into());
+        let book = create(&conn, &book).unwrap();
+        let error = add_sizes(&conn, book.id, &sizes(&[("Tapa C", 0)]))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("Solo el merch"), "{error}");
+
+        let before: i64 = conn
+            .query_row("SELECT COUNT(*) FROM products", [], |r| r.get(0))
+            .unwrap();
+        assert!(add_sizes(&conn, s.id, &sizes(&[("M", 0), ("  ", 0)])).is_err());
+        assert!(add_sizes(&conn, s.id, &sizes(&[("M", -1)])).is_err());
+        let after: i64 = conn
+            .query_row("SELECT COUNT(*) FROM products", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(before, after);
+    }
+
+    #[test]
+    fn a_size_repeats_never_within_the_same_merch_title() {
+        let conn = open_in_memory().unwrap();
+        let s = create(&conn, &tshirt(&conn, Some("S"))).unwrap();
+        let before: i64 = conn
+            .query_row("SELECT COUNT(*) FROM products", [], |r| r.get(0))
+            .unwrap();
+
+        // In the list itself, or against one that exists, case ignored: none is created.
+        let error = add_sizes(&conn, s.id, &sizes(&[("M", 1), ("m", 1)]))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("talle m"), "{error}");
+        assert!(add_sizes(&conn, s.id, &sizes(&[("M", 1), ("s", 1)])).is_err());
+        let after: i64 = conn
+            .query_row("SELECT COUNT(*) FROM products", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(before, after, "nothing is created when one size fails");
+
+        // Case is ignored beyond ASCII too.
+        let mut unique = tshirt(&conn, Some("Única"));
+        unique.fields.title = "Gorra Ñandú".into();
+        create(&conn, &unique).unwrap();
+        unique.fields.title = "GORRA ÑANDÚ".into();
+        unique.fields.variant = Some("ÚNICA".into());
+        assert!(create(&conn, &unique).is_err());
+
+        // The form refuses it too, on create and on edit.
+        assert!(create(&conn, &tshirt(&conn, Some(" s "))).is_err());
+        let m = create(&conn, &tshirt(&conn, Some("M"))).unwrap();
+        assert!(update(&conn, m.id, &tshirt(&conn, Some("S")).fields).is_err());
+        // Saving a product again with its own size is fine.
+        update(&conn, s.id, &tshirt(&conn, Some("S")).fields).unwrap();
+
+        // Only active products count (rule 19, rule 8).
+        conn.execute("UPDATE products SET active = 0 WHERE id = ?1", [m.id])
+            .unwrap();
+        create(&conn, &tshirt(&conn, Some("M"))).unwrap();
+
+        // Another title, or a book, can use the same size.
+        let mut cup = tshirt(&conn, Some("S"));
+        cup.fields.title = "Remera Superman".into();
+        create(&conn, &cup).unwrap();
+        let mut a = comic("Remera Batman", "1", 100, 0);
+        a.fields.variant = Some("S".into());
+        create(&conn, &a).unwrap();
+        create(&conn, &a).unwrap();
     }
 
     #[test]
