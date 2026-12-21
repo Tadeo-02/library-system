@@ -14,3 +14,12 @@ export function purchaseTotal(input: string, mode: 'unit' | 'total', qty: number
 export function unitCost(totalCents: number, qty: number): number {
 	return Math.round(totalCents / qty);
 }
+
+/**
+ * Markup on cost (prices rule 13): (price − cost) ÷ cost, as a whole percentage. Null without a cost (0).
+ * Negative when the price is below the cost.
+ */
+export function markupPercent(priceCents: number, costCents: number): number | null {
+	if (costCents <= 0) return null;
+	return Math.round(((priceCents - costCents) * 100) / costCents);
+}

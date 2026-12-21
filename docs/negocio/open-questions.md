@@ -30,6 +30,10 @@ Questions 4–17 (Windows version, invoicing, merch). That file stays until they
   have no effect. Take it up again if a restock list is built (e.g. from `min_stock`): a discontinued product
   would stay off that list. Open then: does it block a `purchase`, can it be unmarked, is it hidden at stock 0.
 
+- **A price of $0 in a publisher's list** (prices rules 16 to 22). Today a row with a price of 0 (or a publisher
+  marking a title as out of stock with 0) sets the product's price to 0, as prices rule 1 allows, with no mark in
+  the preview. To ask the owner: should a 0 go to "Para cargar a mano" instead? (Reviewer, 2026-12-19.)
+
 - **Who hosts the online database, and what it costs per month.** Not talked about with the client yet. Needed
   before online mode is turned on (decision 0009).
 - **Invoicing preorders** (decision 0010): the owner thinks the invoice is made when the customer pays on the

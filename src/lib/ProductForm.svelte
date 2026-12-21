@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Kind, ProductDetail, ProductFields, ProductOptions, Role } from './api.ts';
 	import { kindLabels } from './labels.ts';
+	import { markupPercent } from './cost.ts';
 	import { centsToInput, parseCents } from './money.ts';
 	import { editableContributors, MERCH_GROUPS } from './product.ts';
 	import TagPicker from './TagPicker.svelte';
@@ -46,6 +47,15 @@
 	let releaseDate = $state(start?.release_date ?? '');
 	let preorder = $state(start?.is_preorder ?? false);
 	let price = $state(start ? centsToInput(start.price_cents) : '');
+	// Empty or $0 is "no cost" (prices rule 12).
+	let cost = $state(start?.cost_cents ? centsToInput(start.cost_cents) : '');
+	const markupText = $derived.by(() => {
+		const c = cost.trim() ? parseCents(cost) : 0;
+		if (c === 0) return 'Sin costo';
+		const p = parseCents(price);
+		const m = p === null || c === null ? null : markupPercent(p, c);
+		return m === null ? '' : `Recargo ${m} %`;
+	});
 	let stock = $state('0');
 	let error = $state('');
 
@@ -68,6 +78,11 @@
 		const cents = parseCents(price);
 		if (cents === null) {
 			error = 'El precio no es válido';
+			return;
+		}
+		const costCents = cost.trim() ? parseCents(cost) : 0;
+		if (costCents === null) {
+			error = 'El costo no es válido. Dejarlo vacío si no se sabe';
 			return;
 		}
 		if (merch && !tagIds.some((id) => categoryIds.has(id))) {
@@ -95,7 +110,8 @@
 				pages: pages ?? null,
 				release_date: releaseDate,
 				is_preorder: merch ? false : preorder,
-				price_cents: cents
+				price_cents: cents,
+				cost_cents: costCents
 			},
 			Number(stock) || 0
 		);
@@ -114,6 +130,13 @@
 	</label>
 	<label><span class="label">Título</span> <input bind:value={title} required /></label>
 	<label><span class="label">Precio</span> <input class="num" bind:value={price} required /></label>
+	<div class="field">
+		<label for="product-cost" class="label">Costo</label>
+		<span class="cost">
+			<input id="product-cost" class="num" bind:value={cost} placeholder="Sin costo" />
+			<span class="muted">{markupText}</span>
+		</span>
+	</div>
 	{#if !start}
 		<label>
 			<span class="label">Stock inicial</span>
@@ -233,8 +256,14 @@
 		grid-template-columns: 8em minmax(0, 1fr);
 		align-items: center;
 	}
-	label input.num {
+	label input.num,
+	.cost input.num {
 		width: auto;
+	}
+	.cost {
+		display: flex;
+		align-items: center;
+		gap: 8px;
 	}
 	h3 {
 		margin: 10px 0 0;

@@ -18,6 +18,7 @@ use crate::error::{Error, Result};
 use crate::export;
 use crate::lock::{self, Lock};
 use crate::online::{self, Online};
+use crate::price_list::{self, PriceList};
 
 pub struct Db(pub Mutex<Connection>);
 
@@ -287,6 +288,24 @@ pub fn export_sheets(
     export::write_all(&Connection::open(database)?, &dir).map(Some)
 }
 
+/// Ask for a publisher's price list and read it (prices rules 16 and 17). `None` when the dialog is closed.
+#[tauri::command(async)]
+pub fn open_price_list(lock: State<Lock>, app: AppHandle) -> Result<Option<PriceList>> {
+    lock.check()?;
+    let Some(picked) = app
+        .dialog()
+        .file()
+        .add_filter("Lista de precios", &["xlsx", "xls", "xlsm", "ods", "csv"])
+        .blocking_pick_file()
+    else {
+        return Ok(None);
+    };
+    let path = picked
+        .into_path()
+        .map_err(|e| Error::Invalid(e.to_string()))?;
+    price_list::read(&path).map(Some)
+}
+
 // The app lock (docs/negocio/access.md). These run while the app is locked.
 
 #[tauri::command(async)]
@@ -358,6 +377,6 @@ mod tests {
                 "{name} doesn't check the lock first"
             );
         }
-        assert_eq!(seen, 14);
+        assert_eq!(seen, 15);
     }
 }

@@ -55,6 +55,45 @@ ask the owner before changing these rules.
     products, apart from the publisher's (they are bought because the publisher no longer has them), and they
     never carry a discount. (Owner, 2026-12-16.)
 
+## Cost and markup (built)
+
+11. Every product (book, comic or merch) can have its **cost** (`cost_cents`) in the form. It is typed by hand,
+    in pesos like the price. The cost of a purchase still never changes it (stock rule 13). (Owner, 2026-12-19.)
+12. Empty or $0 means "no cost": the database already keeps 0 when there is none. (Owner, 2026-12-19.)
+13. The form shows the **markup on cost** ("recargo"): (price − cost) ÷ cost, as a whole percentage. Cost $1.000
+    and price $1.600 show 60 %. Without a cost it says "Sin costo". A price below the cost shows a negative
+    percentage and blocks nothing. (Owner, 2026-12-19.)
+14. Cost and markup show only in the product form, never in lists: a customer can see the counter's screen.
+    (Owner, 2026-12-19.)
+15. A price never comes from the cost: there is no "cost + %" mode. The shop doesn't price that way (question 15
+    to the shop, owner, 2026-12-19), and a book's or comic's price is the publisher's PVP (rule 8).
+
+## Importing a publisher's list (built)
+
+HU-41, a client request. The list comes from the publisher, with its price increases, and has the new price.
+Products not in the catalog are loaded by hand. (Owner, 2026-12-19.) No publisher's list has been seen yet: the
+format below is assumed, so the app finds the columns and the clerk can correct them.
+
+16. In Precios (F3), "Importar lista de una editorial" opens an Excel (`.xlsx`, `.xls`, `.ods`) or CSV file with a
+    publisher's price increases. (Owner, 2026-12-19.)
+17. The app finds the header row (lists start with a logo or a title) and the columns of the code ("ISBN", "EAN",
+    "Código") and of the new price ("PVP", "Precio"). Of several price columns it takes the one that says it is
+    new, else the last one that isn't an old price, a cost or a price without VAT. If it finds none, or guesses
+    wrong, the clerk picks them. (Owner, 2026-12-19.)
+18. Each row is matched by ISBN or barcode, hyphens and spaces ignored (catalog rule 4). A code a spreadsheet
+    rounded (`9.78E+12`) is reported, not used. (Owner, 2026-12-19.)
+19. The file has the new price, not a percentage. The preview shows each product's old and new price and leaves
+    out the ones that already have it. A lower price is applied too, and the preview marks it. (Owner,
+    2026-12-19.)
+20. Applying is one bulk change of kind `import`, all or nothing (rule 3), with the file's name as its note. It
+    can be undone from Historial (rule 7). Books and comics aren't rounded (rule 8); merch is (rule 5). (Owner,
+    2026-12-19.)
+21. Rows that aren't in the catalog, or whose price can't be read, are listed apart with their code, title and
+    price, to load by hand. They don't stop the rest. A row that gives one product two different prices is
+    listed there too, and that product doesn't change. (Owner, 2026-12-19.)
+22. If a code belongs to several products (variant covers), all of them take the new price. The preview shows
+    them, and each one can be unticked. (Owner, 2026-12-19.)
+
 ## Rounding
 
 - There is no legal rule or common convention for how a shop rounds its own prices in Argentina.

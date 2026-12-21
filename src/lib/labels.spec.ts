@@ -15,6 +15,7 @@ it('shows a reason it does not know as it is', () => {
 it('describes a bulk price change', () => {
 	expect(priceChangeLabel('percent', 1000)).toBe('+10 %');
 	expect(priceChangeLabel('percent', -550)).toBe('-5,5 %');
+	expect(priceChangeLabel('import', 0)).toBe('Lista de precios');
 	expect(priceChangeLabel('amount', 50000)).toMatch(/^\+\$\s500$/);
 	expect(priceChangeLabel('amount', -50000)).toMatch(/^-\$\s500$/);
 	expect(priceChangeLabel('set', 900000)).toMatch(/^Fijado en \$\s9\.000$/);

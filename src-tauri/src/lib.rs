@@ -6,6 +6,7 @@ use library_db::error;
 mod export;
 mod lock;
 mod online;
+mod price_list;
 
 use std::sync::Mutex;
 use tauri::Manager;
@@ -63,6 +64,7 @@ pub fn run() {
             commands::pick_backup_folder,
             commands::clear_backup_folder,
             commands::export_sheets,
+            commands::open_price_list,
             commands::lock_status,
             commands::create_password,
             commands::unlock,
