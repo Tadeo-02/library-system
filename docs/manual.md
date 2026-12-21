@@ -23,3 +23,12 @@ Cómo se usa la app en el día a día. Para instalarla: [instalar-windows.md](in
 - Vacío quiere decir "sin costo". El costo de una compra cargada en Stock no cambia este costo.
 - El costo solo se ve en la ficha, nunca en las listas, porque un cliente puede ver la pantalla.
 - El precio siempre se escribe a mano. En libros y cómics es el precio de tapa de la editorial.
+
+## Importar la lista de precios de una editorial
+
+- En **Precios** (`F3`), tocar **Importar lista de una editorial** y elegir el Excel o CSV que mandó la editorial.
+- La app busca sola las columnas del código (ISBN) y del precio nuevo. Revisarlas: si eligió mal, cambiarlas.
+- **Ver cambios** muestra el precio actual y el nuevo de cada producto. Se puede destildar alguno.
+- **Aplicar** cambia todos juntos. Si fue un error, se deshace en **Historial** (`F6`).
+- Abajo queda la lista **Para cargar a mano**: lo que no está en el catálogo o no se pudo leer. Cargarlo desde
+  **Catálogo**.

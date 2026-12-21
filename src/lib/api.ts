@@ -3,6 +3,8 @@ import { invoke } from '@tauri-apps/api/core';
 export type Kind = 'book' | 'comic' | 'other';
 export type StockReason = 'purchase' | 'return' | 'adjustment' | 'loss';
 export type PriceMode = 'set' | 'amount' | 'percent';
+/** `import`: the prices of a publisher's list, each product its own (prices rules 16 to 22). */
+export type PriceBatchMode = PriceMode | 'import';
 /** `web`: a preorder paid on the website, sold at pickup (sales rules 24 and 25). Never a second method. */
 export type Payment = 'cash' | 'card' | 'transfer' | 'other' | 'web';
 
@@ -223,11 +225,44 @@ export interface NewLateSale {
 	request_id: string;
 }
 
+/** A publisher's price list as the PC read it: rows of text per sheet (prices rules 16 and 17). */
+export interface PriceListFile {
+	file_name: string;
+	sheets: { name: string; rows: string[][] }[];
+}
+
+/** A product a row of the list matched (prices rules 18 to 22). `row` counts the rows sent, from 0. */
+export interface ImportLine {
+	row: number;
+	product_id: number;
+	title: string;
+	kind: Kind;
+	code: string;
+	old_price_cents: number;
+	list_price_cents: number;
+	/** The list's price, merch rounded to $ 100. */
+	new_price_cents: number;
+	/** Other products have the same code, e.g. variant covers. */
+	shared: boolean;
+}
+
+export interface ImportPreview {
+	lines: ImportLine[];
+	/** Products that already have the list's price. */
+	unchanged: number;
+	/** Rows sent whose code is in no product. */
+	missing: number[];
+	/** Rows sent with a code a spreadsheet rounded. */
+	rounded: number[];
+	/** Rows sent that give a product two different prices. */
+	repeated: number[];
+}
+
 /** One bulk price change. */
 export interface PriceBatch {
 	id: number;
 	created_at: string;
-	mode: PriceMode;
+	mode: PriceBatchMode;
 	value: number;
 	note: string | null;
 	/** The change this one undid. `mode` and `value` mean nothing then. */
@@ -356,6 +391,11 @@ export const api = {
 	productOptions: () => call<ProductOptions>('product_options'),
 	createTag: (group: string, name: string) => call<number>('create_tag', { group, name }),
 	createProduct: (product: NewProduct) => call<Product>('create_product', { product }),
+	previewPriceImport: (rows: { code: string; price_cents: number }[]) =>
+		call<ImportPreview>('preview_price_import', { rows }),
+	/** All or nothing; `note` is the file's name (prices rule 20). */
+	applyPriceImport: (prices: { product_id: number; price_cents: number }[], note: string) =>
+		call<{ batch_id: number; changed: number }>('apply_price_import', { prices, note }),
 	updateProduct: (id: number, product: ProductFields) =>
 		call<Product>('update_product', { id, product }),
 	/** Other sizes of a merch item, each a new product copied from it (catalog rules 16 to 19). All or none. */
@@ -420,6 +460,8 @@ export const api = {
 	restoreBackup: (b: Backup) =>
 		invoke<BackupMade>('restore_backup', { name: b.name, inExtra: b.in_extra }),
 	setBackupKeep: (keep: number) => invoke<void>('set_backup_keep', { keep }),
+	/** Opens a file dialog and reads the list. Null when it is closed without picking one. */
+	openPriceList: () => invoke<PriceListFile | null>('open_price_list'),
 	/** Opens a folder dialog. False when it is closed without picking one. */
 	pickBackupFolder: () => invoke<boolean>('pick_backup_folder'),
 	clearBackupFolder: () => invoke<void>('clear_backup_folder'),

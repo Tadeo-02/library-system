@@ -148,7 +148,7 @@ fn blank_to_none(s: &Option<String>) -> Option<&str> {
 
 /// "978-987-724-558-5" and "9789877245585" are the same code. Codes that aren't plain
 /// numbers are only trimmed.
-fn clean_code(code: &str) -> String {
+pub(crate) fn clean_code(code: &str) -> String {
     let code = code.trim();
     let bare: String = code
         .chars()
