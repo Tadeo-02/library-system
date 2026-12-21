@@ -79,6 +79,9 @@ pub struct Detail {
 #[serde(default)]
 pub struct Fields {
     pub kind: Kind,
+    /// The internal code (catalog rule 9), e.g. the one on the sticker from the shop's old system. Empty means
+    /// "the next number" when creating and "keep it" when editing, so it is the one field an update doesn't clear.
+    pub sku: Option<String>,
     pub isbn: Option<String>,
     pub barcode: Option<String>,
     pub title: String,
@@ -269,6 +272,16 @@ fn write_fields(conn: &Connection, id: i64, f: &Fields) -> Result<()> {
             "Elegir una categoría para el merch: taza, remera, juguete…".into(),
         ));
     }
+    // The form sends the code back on every save: only a changed one is checked, so an automatic code longer
+    // than what can be typed (rule 9) never blocks editing.
+    let current: Option<String> =
+        conn.query_row("SELECT sku FROM products WHERE id = ?1", [id], |r| r.get(0))?;
+    let sku = match blank_to_none(&f.sku) {
+        Some(typed) if Some(typed) != current.as_deref() => {
+            Some(checked_internal_code(conn, id, typed)?)
+        }
+        _ => None,
+    };
     let isbn = checked_code(&f.isbn)?;
     let barcode = checked_code(&f.barcode)?;
     if f.kind == Kind::Other && (isbn.is_some() || barcode.is_some()) {
@@ -301,7 +314,7 @@ fn write_fields(conn: &Connection, id: i64, f: &Fields) -> Result<()> {
                     issue_number = :issue_number, volume = :volume, series_total = :series_total,
                     edition = :edition, variant = :variant, format = :format, pages = :pages,
                     release_date = :release_date, is_preorder = :is_preorder,
-                    price_cents = :price_cents, updated_at = datetime('now')
+                    price_cents = :price_cents, sku = COALESCE(:sku, sku), updated_at = datetime('now')
               WHERE id = :id",
     )?
     .execute(named_params! {
@@ -323,8 +336,47 @@ fn write_fields(conn: &Connection, id: i64, f: &Fields) -> Result<()> {
         ":release_date": release_date,
         ":is_preorder": f.is_preorder,
         ":price_cents": f.price_cents,
+        ":sku": sku,
     })?;
     tags::set(conn, id, &f.tag_ids)
+}
+
+/// Longest internal code that can be typed in (catalog rule 9). Longer ones would also break the next automatic
+/// number, which is counted as an integer.
+const MAX_CODE_DIGITS: usize = 6;
+
+/// Catalog rule 9: an internal code typed in is only digits, 6 at most, without leading zeros ("045213" is saved
+/// as "45213"), and no other product has it. Returns it as it is saved.
+fn checked_internal_code(conn: &Connection, id: i64, typed: &str) -> Result<String> {
+    if !typed.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(Error::Invalid(
+            "El código interno lleva solo números. Revisar lo escrito".into(),
+        ));
+    }
+    let sku = typed.trim_start_matches('0');
+    if sku.is_empty() {
+        return Err(Error::Invalid(
+            "El código interno no puede ser 0. Escribir otro número o dejarlo vacío".into(),
+        ));
+    }
+    if sku.len() > MAX_CODE_DIGITS {
+        return Err(Error::Invalid(format!(
+            "El código interno lleva {MAX_CODE_DIGITS} números como mucho. Revisar lo escrito"
+        )));
+    }
+    let other: Option<String> = conn
+        .query_row(
+            "SELECT title FROM products WHERE sku = ?1 AND id <> ?2",
+            params![sku, id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match other {
+        Some(title) => Err(Error::Invalid(format!(
+            "El código interno {sku} ya lo tiene \"{title}\". Usar otro"
+        ))),
+        None => Ok(sku.to_owned()),
+    }
 }
 
 /// Catalog rule 19: two merch products with the same title never have the same size, case ignored. Compared in
@@ -699,6 +751,62 @@ pub(crate) mod tests {
             .unwrap();
         let c = create(&conn, &comic("Saga", "3", 399, 1)).unwrap();
         assert_eq!(c.sku.as_deref(), Some("42"));
+    }
+
+    #[test]
+    fn the_old_internal_code_can_be_typed_in_and_never_repeats() {
+        let conn = open_in_memory().unwrap();
+        let mut old = comic("Saga", "1", 399, 1);
+        old.fields.sku = Some(" 45213 ".into());
+        let a = create(&conn, &old).unwrap();
+        assert_eq!(a.sku.as_deref(), Some("45213"));
+        assert_eq!(find_by_code(&conn, "45213").unwrap()[0].id, a.id);
+        // The next automatic one follows the highest.
+        let b = create(&conn, &comic("Saga", "2", 399, 1)).unwrap();
+        assert_eq!(b.sku.as_deref(), Some("45214"));
+
+        // Only digits, and never one another product has.
+        old.fields.sku = Some("A-12".into());
+        let error = create(&conn, &old).unwrap_err().to_string();
+        assert!(error.contains("solo números"), "{error}");
+        old.fields.sku = Some("45214".into());
+        let error = create(&conn, &old).unwrap_err().to_string();
+        assert!(error.contains("ya lo tiene"), "{error}");
+
+        // Leading zeros go away, so "045214" is the same code. Six digits at most, and never 0.
+        old.fields.sku = Some("045214".into());
+        assert!(create(&conn, &old).is_err());
+        old.fields.sku = Some("0099".into());
+        assert_eq!(create(&conn, &old).unwrap().sku.as_deref(), Some("99"));
+        old.fields.sku = Some("1234567".into());
+        let error = create(&conn, &old).unwrap_err().to_string();
+        assert!(error.contains("6 números"), "{error}");
+        old.fields.sku = Some("000".into());
+        assert!(create(&conn, &old).is_err());
+        old.fields.sku = Some("999999".into());
+        create(&conn, &old).unwrap();
+        let next = create(&conn, &comic("Saga", "3", 399, 1)).unwrap();
+        assert_eq!(next.sku.as_deref(), Some("1000000"));
+        // That longer automatic code doesn't block editing the product.
+        let mut keep = comic("Saga", "3", 450, 0).fields;
+        keep.sku = next.sku.clone();
+        assert_eq!(update(&conn, next.id, &keep).unwrap().price_cents, 450);
+
+        // Left empty when editing, it stays; typed in, it changes.
+        let mut edit = comic("Saga", "2", 499, 0).fields;
+        assert_eq!(
+            update(&conn, b.id, &edit).unwrap().sku.as_deref(),
+            Some("45214")
+        );
+        edit.sku = Some("45213".into());
+        assert!(update(&conn, b.id, &edit).is_err());
+        edit.sku = Some("45214".into());
+        update(&conn, b.id, &edit).unwrap(); // its own code again is fine
+        edit.sku = Some("777".into());
+        assert_eq!(
+            update(&conn, b.id, &edit).unwrap().sku.as_deref(),
+            Some("777")
+        );
     }
 
     #[test]
