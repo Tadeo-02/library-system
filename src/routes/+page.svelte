@@ -15,16 +15,19 @@
 	import { session } from '#lib/session.svelte.ts';
 	import {
 		addToCart,
+		discountCents as toCents,
 		lineDiscount,
 		lineTotal,
 		setDiscount,
+		setDiscountUnit,
 		setQty,
 		shortLines,
 		subtotal,
-		type CartLine
+		type CartLine,
+		type DiscountUnit
 	} from '#lib/cart.ts';
 	import { count, kindLabels, paymentLabels, paymentText } from '#lib/labels.ts';
-	import { formatCents, parseCents } from '#lib/money.ts';
+	import { formatCents } from '#lib/money.ts';
 	import { otherMethod, splitPayment } from '#lib/payment.ts';
 	import { editionLabel, seriesLabel } from '#lib/product.ts';
 	import ProductName from '#lib/ProductName.svelte';
@@ -34,6 +37,7 @@
 	let matchNote = $state('');
 	let cart = $state<CartLine[]>([]);
 	let discount = $state('');
+	let discountUnit = $state<DiscountUnit>('percent');
 	let payment = $state<Payment>('cash');
 	// A second method, only when the clerk splits the payment (sales rule 10).
 	let second = $state<Payment | null>(null);
@@ -108,7 +112,7 @@
 	);
 
 	const sub = $derived(subtotal(priced));
-	const discountCents = $derived(discount.trim() ? parseCents(discount) : 0);
+	const discountCents = $derived(toCents(discount, discountUnit, sub));
 	const total = $derived(sub - (discountCents ?? 0));
 	const split = $derived(second && splitPayment(payment, second, splitTyped, total));
 	const short = $derived(shortLines(cart));
@@ -118,6 +122,7 @@
 		void JSON.stringify([
 			cart,
 			discount,
+			discountUnit,
 			payment,
 			second,
 			splitTyped,
@@ -128,9 +133,24 @@
 		]);
 		return newRequestId();
 	});
+	// An emptied cart is a sale given up: the next one starts without discount and in % (rule 30).
+	$effect(() => {
+		if (cart.length) return;
+		discount = '';
+		discountUnit = 'percent';
+	});
 	// A change to the sale is a new sale: the question goes away.
 	$effect(() => {
-		void JSON.stringify([cart, discount, payment, second, splitTyped, pickup, paidDay]);
+		void JSON.stringify([
+			cart,
+			discount,
+			discountUnit,
+			payment,
+			second,
+			splitTyped,
+			pickup,
+			paidDay
+		]);
 		askShort = false;
 	});
 
@@ -187,18 +207,25 @@
 		if (second === payment) second = otherMethod(payment);
 	}
 
+	function discountError(what: string, unit: DiscountUnit) {
+		return unit === 'percent'
+			? `${what} tiene que ser un porcentaje de 0 a 100. Para descontar pesos, elegir $.`
+			: `${what} no es un monto válido`;
+	}
+
 	async function complete(allowShort = false) {
 		error = '';
 		askShort = false;
 		if (discountCents === null) {
-			error = 'El descuento no es un monto válido';
+			error = discountError('El descuento de la venta', discountUnit);
 			return;
 		}
 		const items: NewSaleItem[] = [];
-		for (const l of cart) {
+		// With the prices of the sale's day: a percentage is of what the sale will charge.
+		for (const l of priced) {
 			const discount_cents = lineDiscount(l);
 			if (discount_cents === null) {
-				error = `El descuento de "${l.product.title}" no es un monto válido`;
+				error = discountError(`El descuento de "${l.product.title}"`, l.discountUnit ?? 'percent');
 				return;
 			}
 			items.push({ product_id: l.product.id, qty: l.qty, discount_cents });
@@ -248,6 +275,7 @@
 			cart = [];
 			last = null;
 			discount = '';
+			discountUnit = 'percent';
 			payment = 'cash';
 			closeSplit();
 			pickup = false;
@@ -398,7 +426,7 @@
 								aria-label="Cantidad de {l.product.title}"
 							/>
 						</td>
-						<td class="num">
+						<td class="num nowrap">
 							<input
 								class="line-discount num"
 								value={l.discount ?? ''}
@@ -409,6 +437,20 @@
 								placeholder="0"
 								aria-label="Descuento de {l.product.title}"
 							/>
+							<select
+								class="unit"
+								value={l.discountUnit ?? 'percent'}
+								onchange={(e) =>
+									(cart = setDiscountUnit(
+										cart,
+										l.product.id,
+										e.currentTarget.value as DiscountUnit
+									))}
+								aria-label="Descuento de {l.product.title} en porcentaje o en pesos"
+							>
+								<option value="percent">%</option>
+								<option value="amount">$</option>
+							</select>
 						</td>
 						<td class="num">{formatCents(Math.max(lineTotal(l), 0))}</td>
 						<td class="num">
@@ -489,8 +531,23 @@
 			</div>
 			<div class="line">
 				<label class="label" for="discount">Descuento de la venta</label>
-				<input id="discount" class="num" bind:value={discount} placeholder="0" />
+				<span class="nowrap">
+					<input id="discount" class="num" bind:value={discount} placeholder="0" />
+					<select
+						class="unit"
+						bind:value={discountUnit}
+						aria-label="Descuento de la venta en porcentaje o en pesos"
+					>
+						<option value="percent">%</option>
+						<option value="amount">$</option>
+					</select>
+				</span>
 			</div>
+			{#if discountUnit === 'percent' && discountCents}
+				<div class="line">
+					<span class="label">Se descuentan</span><span>{formatCents(discountCents)}</span>
+				</div>
+			{/if}
 		</div>
 		{#if pickup}
 			<div class="block">
@@ -681,7 +738,18 @@
 		padding: 2px 6px;
 	}
 	input.line-discount {
-		width: 6em;
+		width: 5em;
+	}
+	.nowrap {
+		white-space: nowrap;
+	}
+	select.unit {
+		width: auto;
+		min-height: 28px;
+		padding: 2px 4px;
+	}
+	.line #discount {
+		width: 5.5em;
 	}
 	.short {
 		margin: 10px 0 0;
@@ -710,7 +778,7 @@
 	.sub {
 		font-size: 20px;
 	}
-	.line select,
+	.line select:not(.unit),
 	.line input {
 		width: 130px;
 	}

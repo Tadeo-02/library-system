@@ -1,11 +1,28 @@
 import type { Product } from './api.ts';
-import { parseCents } from './money.ts';
+import { parseCents, parsePercentBp } from './money.ts';
+
+/** What a typed discount means (sales rule 30). */
+export type DiscountUnit = 'percent' | 'amount';
 
 export interface CartLine {
 	product: Product;
 	qty: number;
 	/** The line's discount as typed, for the whole line. Empty or missing: none. */
 	discount?: string;
+	/** Missing: a percentage, how every discount starts. */
+	discountUnit?: DiscountUnit;
+}
+
+/**
+ * A typed discount in cents (sales rule 30): a percentage of `base`, rounded down to the cent, or an amount.
+ * Empty is none. Null if it isn't valid: a percentage goes from 0 to 100.
+ */
+export function discountCents(typed: string, unit: DiscountUnit, base: number): number | null {
+	if (!typed.trim()) return 0;
+	if (unit === 'amount') return parseCents(typed);
+	const bp = parsePercentBp(typed);
+	if (bp === null || bp < 0 || bp > 10_000) return null;
+	return Math.floor((base * bp) / 10_000);
 }
 
 /** Add one unit of a product, merging with an existing line. */
@@ -24,9 +41,21 @@ export function setDiscount(cart: CartLine[], productId: number, discount: strin
 	return cart.map((l) => (l.product.id === productId ? { ...l, discount } : l));
 }
 
-/** The line's discount in cents, or null if what was typed isn't an amount. */
+export function setDiscountUnit(
+	cart: CartLine[],
+	productId: number,
+	discountUnit: DiscountUnit
+): CartLine[] {
+	return cart.map((l) => (l.product.id === productId ? { ...l, discountUnit } : l));
+}
+
+/** The line's discount in cents, or null if what was typed isn't valid. */
 export function lineDiscount(l: CartLine): number | null {
-	return l.discount?.trim() ? parseCents(l.discount) : 0;
+	return discountCents(
+		l.discount ?? '',
+		l.discountUnit ?? 'percent',
+		l.product.price_cents * l.qty
+	);
 }
 
 /** The line's total, already less its own discount (sales rule 9). */

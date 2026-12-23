@@ -15,7 +15,7 @@ default-members = [".", "db", "server"]
 
 [workspace.package]
 # The app shows this crate version (`app_info` in db/src/handle.rs): keep it shared by both crates.
-version = "0.32.0"
+version = "0.33.0"
 authors = ["Tadeo"]
 license = ""
 repository = "https://github.com/Tadeo-02/library-system"
