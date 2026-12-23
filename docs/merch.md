@@ -51,7 +51,7 @@ siguen planas y livianas.
 | 4     | HU-36    | No se hace: el local no quiere las ventas separadas   | —       |
 | 5     | HU-37    | Costo y recargo en la ficha                           | Chico   |
 
-HU-33 sirve sola y se puede hacer ya. El resto depende de las respuestas del local (`docs/preguntas-local.md`, 10 a 17).
+HU-33 sirve sola y se puede hacer ya. El resto depende de las respuestas del local (`docs/preguntas-local.md`, sección Merch).
 
 ## Fuera de este plan
 

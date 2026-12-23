@@ -4,7 +4,8 @@ Don't decide these alone. Ask the owner, then move the answer into the right pag
 
 ## Still in docs/preguntas-local.md
 
-Questions 4–17 (Windows version, invoicing, merch). That file stays until they are answered.
+The list to take to the shop, in Spanish: discounts, payments, exchanges, returns, invoicing, PCs and merch. That file
+stays until they are answered.
 
 ## New
 
