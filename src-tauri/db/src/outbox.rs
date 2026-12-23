@@ -313,6 +313,7 @@ fn as_sale(s: &SentSale) -> Sale {
         discount_cents: s.discount_cents,
         total_cents: subtotal - s.discount_cents,
         returned_cents: 0,
+        exchange_of: None,
         note: s.note.clone(),
         sold_at: s.sold_at.clone(),
         created_at: s.sold_at.clone(),

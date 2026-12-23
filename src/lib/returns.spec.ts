@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SaleItem } from './api.ts';
-import { dayTotals, fullyReturned, itemsText } from './returns.ts';
+import { dayTotals, exchangeMethods, fullyReturned, itemsText } from './returns.ts';
 
 const item = (title: string, qty: number, returned_qty: number): SaleItem => ({
 	id: 1,
@@ -14,6 +14,16 @@ const item = (title: string, qty: number, returned_qty: number): SaleItem => ({
 });
 
 describe('returns', () => {
+	it('exchanges only what was paid with cash, card or transfer', () => {
+		const paid = (method: 'cash' | 'other') => ({
+			payment_method: 'card' as const,
+			second_payment: { method, cents: 1 }
+		});
+		expect(exchangeMethods(paid('cash'))).toEqual(['card', 'cash']);
+		expect(exchangeMethods(paid('other'))).toEqual([]);
+		expect(exchangeMethods({ payment_method: 'web', second_payment: null })).toEqual([]);
+	});
+
 	it('says what came back, and when everything did', () => {
 		const items = [item('Saga', 2, 1), item('Taza', 1, 0)];
 		expect(itemsText({ items })).toBe('2 × Saga (devuelto: 1), 1 × Taza');

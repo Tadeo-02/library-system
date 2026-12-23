@@ -25,6 +25,9 @@ Questions 4–17 (Windows version, invoicing, merch). That file stays until they
   and the sale is refused. Typing the amount in `$`, a few cents lower, works. To ask the owner: may the cent left
   over go to a line that still has room, or be dropped? (Reviewer, 2026-12-23.)
 
+- **Exchanges: to confirm with the shop.** The customer pays the difference or gets it back, on an assumption (sales
+  rules 31 to 34; owner, 2026-12-23). To ask: when the new product costs less, do they give the money back?
+
 - **Something returned damaged: to confirm with the shop.** The app gives the money back and counts it as a loss, on an
   assumption (sales rule 29; owner, 2026-12-23). To ask: do they give the money back, or only swap it for another one?
 

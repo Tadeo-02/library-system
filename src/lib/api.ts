@@ -197,6 +197,8 @@ export interface Sale {
 	/** When it was saved. Later than `sold_at` for a sale made offline. */
 	created_at: string;
 	items: SaleItem[];
+	/** The sale whose products were exchanged for these ones (sales rule 31). */
+	exchange_of: number | null;
 	/** Online mode: still in this PC's queue ("Por enviar"). It has no number yet: `id` is 0. */
 	pending: boolean;
 }
@@ -206,6 +208,18 @@ export interface NewReturn {
 	sale_id: number;
 	items: { item_id: number; qty: number; damaged: boolean }[];
 	payment_method: Payment;
+}
+
+/** Products brought back and the ones taken instead, at today's prices (sales rules 31 to 34). */
+export interface NewExchange {
+	new_return: NewReturn;
+	items: { product_id: number; qty: number }[];
+	/** How the customer pays the difference. Null when there is nothing to pay. */
+	payment_method: Payment | null;
+	/** What the screen shows: above 0 the customer pays it. Refused if a price changed since. */
+	difference_cents: number;
+	/** From `newRequestId()`. The same id again returns the exchange already saved. */
+	request_id: string;
 }
 
 /** A return, on the day it was made. */
@@ -467,6 +481,8 @@ export const api = {
 	previewReturn: (r: NewReturn) =>
 		call<{ total_cents: number }>('preview_return', { new_return: r }),
 	createReturn: (r: NewReturn) => call<Sale>('create_return', { new_return: r }),
+	/** The return and the new sale together, all or nothing. Gives the new sale. */
+	createExchange: (exchange: NewExchange) => call<Sale>('create_exchange', { exchange }),
 	/** Returns made that day, whatever the day of their sale. */
 	returnsForDay: (day: string) => call<SaleReturn[]>('returns_for_day', { day }),
 	recentSales: () => call<Sale[]>('recent_sales'),

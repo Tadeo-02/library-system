@@ -23,7 +23,7 @@
 	async function returned(id: number) {
 		returning = null;
 		error = '';
-		notice = `Devolución de la venta #${id} guardada. Los productos volvieron al stock.`;
+		notice = `Devolución de la venta #${id} guardada.`;
 		await load();
 	}
 
@@ -62,7 +62,12 @@
 						{localTime(s.sold_at, true)}
 					{/if}
 				</td>
-				<td>{itemsText(s)}</td>
+				<td>
+					{itemsText(s)}
+					{#if s.exchange_of}
+						<span class="muted">· Cambio de la venta #{s.exchange_of}</span>
+					{/if}
+				</td>
 				<td>{paymentText(s)}</td>
 				<td class="num">{formatCents(s.total_cents)}</td>
 				<td class="num actions">
