@@ -4,18 +4,19 @@
 	import { api, type ImportPreview, type PriceListFile } from '#lib/api.ts';
 	import { count, kindLabels } from '#lib/labels.ts';
 	import { formatCents } from '#lib/money.ts';
-	import {
-		columnName,
-		findColumns,
-		listRows,
-		type Columns,
-		type ListRow
-	} from '#lib/price-list.ts';
+	import { columnName, findColumns, headerAbove, listRows, type ListRow } from '#lib/price-list.ts';
+	import { takeOver } from '#lib/price-list-file.ts';
 
-	// A publisher's price list (prices rules 16 to 22): pick the file, check the columns, see the changes, apply.
+	// A publisher's price list (prices rules 16 to 22): open the file, see the changes, apply.
 	let file = $state.raw<PriceListFile | null>(null);
 	let sheet = $state(0);
-	let cols = $state<Columns>({ header: 0, code: 0, price: 1, title: null });
+	// Where the app found the header. Null when it didn't: the clerk picks the columns (rule 17).
+	let header = $state<number | null>(null);
+	let code = $state<number | null>(null);
+	let price = $state<number | null>(null);
+	let title = $state<number | null>(null);
+	// The column selects show only when the app didn't find them or the clerk wants others.
+	let choosing = $state(false);
 	let preview = $state.raw<ImportPreview | null>(null);
 	// The rows sent to the database: `preview` names them by their place here.
 	let sent = $state.raw<ListRow[]>([]);
@@ -29,7 +30,16 @@
 	let applied = $state(false);
 
 	const rows = $derived(file?.sheets[sheet]?.rows ?? []);
-	const headerCells = $derived(rows[cols.header] ?? []);
+	const headerCells = $derived(header === null ? [] : (rows[header] ?? []));
+	// The start of the file, to tell its columns apart.
+	const sampleStart = $derived(
+		header ??
+			Math.max(
+				0,
+				rows.findIndex((r) => r.filter((c) => c.trim()).length > 1)
+			)
+	);
+	const sample = $derived(rows.slice(sampleStart, sampleStart + 6));
 	const width = $derived(Math.max(1, ...rows.slice(0, 50).map((r) => r.length)));
 	const chosen = $derived(preview?.lines.filter((l) => !skipped.has(l.product_id)) ?? []);
 	// Rows to load by hand (rule 21), in the order of the file.
@@ -50,41 +60,80 @@
 		return head ? `${columnName(i)} · ${head}` : columnName(i);
 	}
 
-	function useSheet(i: number) {
+	/** Read a sheet. With its columns found, the changes show right away. */
+	async function useSheet(i: number) {
+		stale(); // also drops the answer of another sheet that is still on its way
 		sheet = i;
-		const found = file ? findColumns(file.sheets[i].rows) : null;
-		cols = found ?? { header: 0, code: 0, price: Math.min(1, width - 1), title: null };
-		preview = null;
-		if (!found) error = 'No se encontraron las columnas del código y del precio. Elegirlas abajo.';
+		const found = findColumns(rows);
+		header = found?.header ?? null;
+		code = found?.code ?? null;
+		price = found?.price ?? null;
+		title = found?.title ?? null;
+		choosing = !found;
+		applied = false;
+		error = notice = '';
+		if (found) await check();
+	}
+
+	async function useFile(opened: PriceListFile) {
+		file = opened;
+		// Start on the sheet that has the prices: a workbook can open with a cover.
+		await useSheet(
+			Math.max(
+				0,
+				opened.sheets.findIndex((s) => findColumns(s.rows))
+			)
+		);
 	}
 
 	async function pick() {
-		error = notice = '';
+		error = '';
+		busy = true;
 		try {
-			const picked = await api.openPriceList();
-			if (!picked) return;
-			file = picked;
-			useSheet(0);
+			const opened = await api.openPriceList();
+			if (opened) await useFile(opened);
 		} catch (e) {
+			error = String(e);
+		} finally {
+			busy = false;
+		}
+	}
+
+	let latest = 0;
+	async function check() {
+		if (code === null || price === null) return;
+		const request = ++latest;
+		error = notice = '';
+		const all = listRows(rows, {
+			header: header ?? headerAbove(rows, code, price),
+			code,
+			price,
+			title
+		});
+		const readable = all.filter((r) => r.price_cents !== null);
+		try {
+			const found = await api.previewPriceImport(
+				readable.map((r) => ({ code: r.code, price_cents: r.price_cents as number }))
+			);
+			if (request !== latest) return; // the columns changed meanwhile
+			sent = readable;
+			unreadable = all.filter((r) => r.price_cents === null);
+			applied = false;
+			preview = found;
+			choosing = false;
+		} catch (e) {
+			if (request !== latest) return;
+			preview = null;
+			choosing = true;
 			error = String(e);
 		}
 	}
 
-	async function check() {
-		error = notice = '';
-		const all = listRows(rows, cols);
-		sent = all.filter((r) => r.price_cents !== null);
-		unreadable = all.filter((r) => r.price_cents === null);
+	/** Another column was picked: the changes on screen are no longer the list's. */
+	function stale() {
+		latest++;
+		preview = null;
 		skipped.clear();
-		applied = false;
-		try {
-			preview = await api.previewPriceImport(
-				sent.map((r) => ({ code: r.code, price_cents: r.price_cents as number }))
-			);
-		} catch (e) {
-			preview = null;
-			error = String(e);
-		}
 	}
 
 	async function apply() {
@@ -105,80 +154,118 @@
 		}
 	}
 
-	// Changing a column makes the preview stale.
-	$effect(() => {
-		void cols.header;
-		void cols.code;
-		void cols.price;
-		void cols.title;
-		preview = null;
-	});
+	const handed = takeOver();
+	if (handed) useFile(handed);
 </script>
 
 <section class="page">
-	<h1>Importar lista de precios</h1>
-	<p class="muted">
-		La lista de aumentos de una editorial, en Excel o CSV. Cada fila se busca por ISBN o código de
-		barras y toma el precio nuevo. Lo que no está en el catálogo queda en una lista para cargarlo a
-		mano. <a href={resolve('/prices')}>Volver a Precios</a>
-	</p>
+	<div class="head">
+		<h1>Importar lista de precios</h1>
+		<a href={resolve('/prices')}>Volver a Precios</a>
+	</div>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if notice}<p class="ok" role="status">{notice}</p>{/if}
 
-	<div class="row">
-		<button onclick={pick}>Elegir archivo</button>
-		{#if file}<span class="code">{file.file_name}</span>{/if}
-	</div>
-
-	{#if file}
-		<div class="cols">
+	{#if !file}
+		<p class="muted intro">
+			La lista de aumentos de una editorial, en Excel o CSV. Cada fila se busca por ISBN o código de
+			barras y toma el precio nuevo. Nada cambia hasta tocar Aplicar.
+		</p>
+		<button disabled={busy} onclick={pick}>Elegir archivo</button>
+	{:else}
+		<div class="file">
+			<b class="name">{file.file_name}</b>
 			{#if file.sheets.length > 1}
 				<label>
 					<span class="label">Hoja</span>
-					<select value={sheet} onchange={(e) => useSheet(Number(e.currentTarget.value))}>
+					<select
+						value={sheet}
+						disabled={busy}
+						onchange={(e) => useSheet(Number(e.currentTarget.value))}
+					>
 						{#each file.sheets as s, i (i)}<option value={i}>{s.name}</option>{/each}
 					</select>
 				</label>
 			{/if}
-			<label>
-				<span class="label">Fila de títulos</span>
-				<input
-					class="num"
-					type="number"
-					min="1"
-					max={rows.length}
-					value={cols.header + 1}
-					onchange={(e) => (cols.header = Math.max(0, Number(e.currentTarget.value) - 1))}
-				/>
-			</label>
-			<label>
-				<span class="label">Código (ISBN)</span>
-				<select bind:value={cols.code}>
-					{#each { length: width }, i (i)}<option value={i}>{columnLabel(i)}</option>{/each}
-				</select>
-			</label>
-			<label>
-				<span class="label">Precio nuevo</span>
-				<select bind:value={cols.price}>
-					{#each { length: width }, i (i)}<option value={i}>{columnLabel(i)}</option>{/each}
-				</select>
-			</label>
-			<label>
-				<span class="label">Título</span>
-				<select bind:value={cols.title}>
-					<option value={null}>—</option>
-					{#each { length: width }, i (i)}<option value={i}>{columnLabel(i)}</option>{/each}
-				</select>
-			</label>
-			<button class="secondary" onclick={check}>Ver cambios</button>
+			{#if !choosing && code !== null && price !== null}
+				<span>
+					<span class="label">Código</span>
+					{columnLabel(code)}
+				</span>
+				<span>
+					<span class="label">Precio nuevo</span>
+					{columnLabel(price)}
+				</span>
+				{#if !applied}
+					<button class="secondary small" disabled={busy} onclick={() => (choosing = true)}>
+						Cambiar columnas
+					</button>
+				{/if}
+			{/if}
+			<button class="secondary other" disabled={busy} onclick={pick}>Elegir otro archivo</button>
 		</div>
+
+		{#if choosing}
+			<p>
+				{header === null
+					? 'La app no encontró las columnas. Elegir la del código y la del precio nuevo.'
+					: 'Elegir la columna del código y la del precio nuevo.'}
+			</p>
+			<div class="cols">
+				<label>
+					<span class="label">Código (ISBN)</span>
+					<select bind:value={code} disabled={busy} onchange={stale}>
+						<option value={null} disabled>Elegir…</option>
+						{#each { length: width }, i (i)}<option value={i}>{columnLabel(i)}</option>{/each}
+					</select>
+				</label>
+				<label>
+					<span class="label">Precio nuevo</span>
+					<select bind:value={price} disabled={busy} onchange={stale}>
+						<option value={null} disabled>Elegir…</option>
+						{#each { length: width }, i (i)}<option value={i}>{columnLabel(i)}</option>{/each}
+					</select>
+				</label>
+				<label>
+					<span class="label">Título</span>
+					<select bind:value={title} disabled={busy} onchange={stale}>
+						<option value={null}>Sin título</option>
+						{#each { length: width }, i (i)}<option value={i}>{columnLabel(i)}</option>{/each}
+					</select>
+				</label>
+				<button disabled={busy || code === null || price === null} onclick={check}>
+					Ver cambios
+				</button>
+			</div>
+			<div class="sample">
+				<table>
+					<caption class="label">Así empieza el archivo</caption>
+					<thead>
+						<tr>
+							{#each { length: width }, i (i)}<th>{columnName(i)}</th>{/each}
+						</tr>
+					</thead>
+					<tbody>
+						{#each sample as r, y (y)}
+							<tr>
+								{#each { length: width }, i (i)}
+									<td class:selected={i === code || i === price}>{r[i] ?? ''}</td>
+								{/each}
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		{/if}
 	{/if}
 
 	{#if preview && !applied}
 		<h2>
 			<span>{count(preview.lines.length, 'precio cambia', 'precios cambian')}</span>
 			<span class="muted">
-				{count(preview.unchanged, 'ya tiene ese precio', 'ya tienen ese precio')}
+				{count(preview.unchanged, 'ya tiene ese precio', 'ya tienen ese precio')}{byHand.length
+					? ` · ${byHand.length} para cargar a mano, abajo`
+					: ''}
 			</span>
 		</h2>
 		{#if preview.lines.length}
@@ -217,8 +304,9 @@
 					{/each}
 				</tbody>
 			</table>
-			<div class="row">
-				<button disabled={busy || !chosen.length} onclick={apply}>
+			<div class="apply">
+				<span class="muted">Se puede deshacer en Historial (F6).</span>
+				<button class="primary" disabled={busy || !chosen.length} onclick={apply}>
 					Aplicar {count(chosen.length, 'precio', 'precios')}
 				</button>
 			</div>
@@ -261,11 +349,30 @@
 		overflow: auto;
 		height: 100%;
 	}
-	.row {
+	.head {
 		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 12px;
+	}
+	.head a {
+		color: inherit;
+	}
+	.intro {
+		margin: 0 0 12px;
+		max-width: 70ch;
+	}
+	.file {
+		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: 10px;
-		margin: 10px 0;
+		gap: 6px 18px;
+	}
+	.file .name {
+		overflow-wrap: anywhere;
+	}
+	.file .other {
+		margin-left: auto;
 	}
 	.cols {
 		display: flex;
@@ -278,8 +385,40 @@
 		display: grid;
 		gap: 2px;
 	}
-	.cols input.num {
-		width: 6em;
+	.cols select {
+		max-width: 260px;
+	}
+	.sample {
+		overflow-x: auto;
+	}
+	.sample caption {
+		text-align: left;
+		padding: 6px 0 2px;
+	}
+	.sample td {
+		max-width: 320px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.sample td.selected {
+		background: var(--yellow-tint);
+	}
+	/* A list can be hundreds of rows long: keep the button in reach. */
+	.apply {
+		position: sticky;
+		bottom: -16px;
+		display: flex;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 12px;
+		padding: 8px 0 16px;
+		background: var(--paper);
+		border-top: 1px solid var(--ink);
+	}
+	.apply button {
+		font-size: 18px;
+		padding: 8px 18px;
 	}
 	tr.skipped td {
 		color: var(--muted);
