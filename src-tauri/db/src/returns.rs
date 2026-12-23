@@ -62,8 +62,7 @@ fn work_out(conn: &Connection, r: &NewReturn) -> Result<Vec<Line>> {
             "Elegir al menos un producto para devolver".into(),
         ));
     }
-    let totals: Vec<i64> = sale.items.iter().map(|i| i.line_total_cents).collect();
-    let shares = sales::shares(sale.discount_cents, &totals);
+    let shares = sales::sale_shares(conn, &sale)?;
     let mut lines: Vec<Line> = Vec::with_capacity(r.items.len());
     for it in &r.items {
         let found = sale

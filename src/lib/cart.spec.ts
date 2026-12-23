@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	addToCart,
 	discountCents,
+	fitSaleDiscount,
 	lineDiscount,
 	lineTotal,
 	setDiscount,
@@ -60,6 +61,21 @@ describe('cart', () => {
 		for (const typed of ['101', '1500', '-5', 'x'])
 			expect(discountCents(typed, 'percent', 1999), typed).toBeNull();
 		expect(discountCents('1.500', 'amount', 0)).toBe(150_000);
+	});
+
+	it('drops the cents of a sale discount that no line has room for', () => {
+		const book = (id: number) => ({ ...p(id, 1999), kind: 'book' as const });
+		const two = addToCart(addToCart([], book(1)), book(2));
+		// 10 % of 3998 is 399, and each book takes 199.
+		expect(fitSaleDiscount(two, 399)).toBe(398);
+		expect(fitSaleDiscount(two, 300)).toBe(300);
+		// Really over 10 %: left as it is, for the app to refuse.
+		expect(fitSaleDiscount(two, 439)).toBe(439);
+		// Merch has room for the cent.
+		const mixed = addToCart(addToCart([], book(1)), { ...p(3, 1005), kind: 'other' as const });
+		expect(fitSaleDiscount(mixed, 300)).toBe(300);
+		expect(fitSaleDiscount([], 0)).toBe(0);
+		expect(fitSaleDiscount(setQty(two, 1, 1.5), 0)).toBe(0);
 	});
 
 	it('finds lines short on stock', () => {

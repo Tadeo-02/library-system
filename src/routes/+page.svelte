@@ -16,6 +16,7 @@
 	import {
 		addToCart,
 		discountCents as toCents,
+		fitSaleDiscount,
 		lineDiscount,
 		lineTotal,
 		setDiscount,
@@ -112,7 +113,10 @@
 	);
 
 	const sub = $derived(subtotal(priced));
-	const discountCents = $derived(toCents(discount, discountUnit, sub));
+	const discountCents = $derived.by(() => {
+		const cents = toCents(discount, discountUnit, sub);
+		return cents !== null && discountUnit === 'percent' ? fitSaleDiscount(priced, cents) : cents;
+	});
 	const total = $derived(sub - (discountCents ?? 0));
 	const split = $derived(second && splitPayment(payment, second, splitTyped, total));
 	const short = $derived(shortLines(cart));
