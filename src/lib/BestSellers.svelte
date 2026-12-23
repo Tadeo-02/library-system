@@ -7,10 +7,11 @@
 
 	interface Props {
 		year: number;
-		/** 1 to 12. Null: the whole year. */
-		month: number | null;
+		/** `month`: 1 to 12, or null for the whole year. A new object each time the clerk picks one. */
+		picked: { month: number | null };
 	}
-	let { year, month }: Props = $props();
+	let { year, picked }: Props = $props();
+	const month = $derived(picked.month);
 
 	const period = $derived(month ? `${monthName(month)} ${year}` : `Año ${year}`);
 	let kind = $state<Kind | ''>('');
@@ -39,9 +40,9 @@
 		load(year, month, kind || null);
 	});
 
-	// The list is below the months: bring it up when a period is picked.
+	// The list is below the months: bring it up on every pick, the same period again too.
 	$effect(() => {
-		void period;
+		void picked;
 		heading?.scrollIntoView({ block: 'start' });
 	});
 </script>

@@ -110,7 +110,7 @@
 			cambiar si se anula una venta o se carga una feria de ese mes.
 		</p>
 		{#if picked}
-			<BestSellers year={report.year} month={picked.month} />
+			<BestSellers year={report.year} {picked} />
 		{:else}
 			<p>Tocar un mes, o el total del año, para ver los más vendidos.</p>
 		{/if}
