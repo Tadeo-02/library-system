@@ -163,7 +163,12 @@
 		</label>
 		<h3 class="label">Categoría y etiquetas</h3>
 		{#if options}
-			<TagPicker groups={tagGroups} bind:picked={tagIds} oncreate={onoptionschange} />
+			<TagPicker
+				groups={tagGroups}
+				bind:picked={tagIds}
+				saved={initial?.tag_ids ?? []}
+				oncreate={onoptionschange}
+			/>
 		{/if}
 	{:else}
 		<label>
@@ -214,7 +219,12 @@
 
 		<h3 class="label">Etiquetas</h3>
 		{#if options}
-			<TagPicker groups={tagGroups} bind:picked={tagIds} oncreate={onoptionschange} />
+			<TagPicker
+				groups={tagGroups}
+				bind:picked={tagIds}
+				saved={initial?.tag_ids ?? []}
+				oncreate={onoptionschange}
+			/>
 		{/if}
 
 		<h3 class="label">Edición</h3>

@@ -5,9 +5,17 @@ import {
 	noFilters,
 	parseSizes,
 	seriesLabel,
+	tagsToOffer,
 	toFilter
 } from './product.ts';
 import { testProduct } from './testing.ts';
+
+it('offers an inactive category only to a product saved with it', () => {
+	const tag = (id: number, active: boolean) => ({ id, name: `T${id}`, products: 0, active });
+	const tags = [tag(1, true), tag(2, false), tag(3, true)];
+	expect(tagsToOffer(tags, [1], []).map((t) => t.id)).toEqual([3]);
+	expect(tagsToOffer(tags, [], [2]).map((t) => t.id)).toEqual([1, 2, 3]);
+});
 
 describe('product labels', () => {
 	it('shows issue and volume numbers', () => {

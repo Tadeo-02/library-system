@@ -16,6 +16,13 @@ Cómo se usa la app en el día a día. Para instalarla: [instalar-windows.md](in
 - **Talles y colores:** cada talle es un artículo propio, con su código. En **Catálogo**, abrir el artículo y usar
   **Agregar talles** (por ejemplo `M, L, XL`). Cada talle nuevo lleva su propia etiqueta.
 
+## Categorías del merch
+
+- En **Catálogo**, el botón **Categorías** muestra la lista para agregar, renombrar o dar de baja.
+- **Renombrar** cambia el nombre en todos los productos de esa categoría.
+- **Dar de baja** no borra nada: la categoría no se puede elegir para productos nuevos, y los que ya la tienen se
+  siguen vendiendo igual. **Activar** la vuelve a dejar como antes.
+
 ## Costo y recargo
 
 - En la ficha de cada producto se puede escribir su **costo**. Al lado, la app muestra el **recargo**: cuánto

@@ -106,7 +106,10 @@ export interface ProductPage {
 export interface Tag {
 	id: number;
 	name: string;
+	/** Active products with this tag. */
 	products: number;
+	/** Only a category can be inactive (catalog rule 23): new products can't take it. */
+	active: boolean;
 }
 
 export interface TagGroup {
@@ -390,6 +393,10 @@ export const api = {
 	productDetail: (id: number) => call<ProductDetail>('product_detail', { id }),
 	productOptions: () => call<ProductOptions>('product_options'),
 	createTag: (group: string, name: string) => call<number>('create_tag', { group, name }),
+	/** On all its products at once (catalog rule 15). */
+	renameCategory: (id: number, name: string) => call<void>('rename_category', { id, name }),
+	setCategoryActive: (id: number, active: boolean) =>
+		call<void>('set_category_active', { id, active }),
 	createProduct: (product: NewProduct) => call<Product>('create_product', { product }),
 	previewPriceImport: (rows: { code: string; price_cents: number }[]) =>
 		call<ImportPreview>('preview_price_import', { rows }),

@@ -51,6 +51,17 @@
 22. The app doesn't print labels. The shop writes the internal code by hand on a sticker on each merch item: only
     the code, no title, price or barcode. (Owner, 2026-12-19.)
 
-## Not built yet
+## Merch categories (built)
 
-15. Renaming or removing a category. Rule 13 allows editing the list, but today the app can only add.
+In Catálogo, "Categorías" shows the list. (Rules 15 and 23 to 26: owner, 2026-12-23.)
+
+15. A category can be renamed, and all its products show the new name. It can't take another category's name, active
+    or not, case ignored.
+
+Categories that aren't used any more:
+
+23. A category is never deleted: it is made inactive ("dar de baja"), and can be made active again.
+24. A product can't take an inactive category. Products that already have it keep it, and are still sold and edited.
+    "Agregar talles" still copies it to the new sizes, as rule 17 says.
+25. Adding a category with the name of an inactive one makes that one active again.
+26. An inactive category stays in the catalog filter while it has active products.

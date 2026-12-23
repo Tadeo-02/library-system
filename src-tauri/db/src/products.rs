@@ -193,6 +193,7 @@ fn checked_code(code: &Option<String>) -> Result<Option<String>> {
 
 pub fn create(conn: &Connection, p: &NewProduct) -> Result<Product> {
     let tx = conn.unchecked_transaction()?;
+    tags::check_active(&tx, None, &p.fields.tag_ids)?;
     let id = insert(&tx, p)?;
     tx.commit()?;
     get(conn, id)
@@ -246,6 +247,7 @@ pub fn update(conn: &Connection, id: i64, fields: &Fields) -> Result<Product> {
             "Un libro o cómic no puede pasar a merch. Cargar el merch como producto nuevo".into(),
         ));
     }
+    tags::check_active(&tx, Some(id), &fields.tag_ids)?;
     write_fields(&tx, id, fields)?;
     tx.commit()?;
     get(conn, id)
@@ -1060,6 +1062,40 @@ pub(crate) mod tests {
             ..cup.fields.clone()
         };
         assert!(update(&conn, p.id, &fields).is_err());
+    }
+
+    #[test]
+    fn an_inactive_category_stays_on_its_products_but_new_ones_cant_take_it() {
+        let conn = open_in_memory().unwrap();
+        let shirt = tshirt(&conn, Some("S"));
+        let p = create(&conn, &shirt).unwrap();
+        let shirts = shirt.fields.tag_ids[0];
+        tags::set_category_active(&conn, shirts, false).unwrap();
+
+        let mut other = shirt.clone();
+        other.fields.title = "Remera Robin".into();
+        let error = create(&conn, &other).unwrap_err().to_string();
+        assert!(error.contains("dada de baja"), "{error}");
+
+        // The one that has it can still be edited, filtered by it and get more sizes (rule 17).
+        let mut fields = shirt.fields.clone();
+        fields.price_cents = 2_600_000;
+        assert_eq!(update(&conn, p.id, &fields).unwrap().price_cents, 2_600_000);
+        add_sizes(&conn, p.id, &sizes(&[("M", 0)])).unwrap();
+        let filter = Filter {
+            tag_ids: vec![shirts],
+            ..Filter::default()
+        };
+        assert_eq!(matching_ids(&conn, "", &filter).unwrap().len(), 2);
+
+        // Once it takes another category, it can't go back.
+        let cups = tags::ensure(&conn, "category", "Taza").unwrap();
+        fields.tag_ids = vec![cups];
+        update(&conn, p.id, &fields).unwrap();
+        fields.tag_ids = vec![shirts];
+        assert!(update(&conn, p.id, &fields).is_err());
+        tags::set_category_active(&conn, shirts, true).unwrap();
+        update(&conn, p.id, &fields).unwrap();
     }
 
     #[test]
