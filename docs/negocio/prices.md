@@ -65,7 +65,7 @@ ask the owner before changing these rules.
     percentage and blocks nothing. (Owner, 2026-12-19.)
 14. Cost and markup show only in the product form, never in lists: a customer can see the counter's screen.
     (Owner, 2026-12-19.)
-15. A price never comes from the cost: there is no "cost + %" mode. The shop doesn't price that way (question 15
+15. A price never comes from the cost: there is no "cost + %" mode. The shop doesn't price that way (asked
     to the shop, owner, 2026-12-19), and a book's or comic's price is the publisher's PVP (rule 8).
 
 ## Importing a publisher's list (built)
