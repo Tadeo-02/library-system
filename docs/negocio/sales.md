@@ -159,4 +159,14 @@ Decision: [0009](../decisiones/0009-online-database-offline-sales.md).
     and their money goes back by it (rule 13). A sale already waiting in a PC's queue with it still goes through:
     it happened (rule 16).
 
+## Returning something damaged (built)
+
+**Assumption**, to confirm with the shop: they give the money back and count the item as a loss. (Owner, 2026-12-23.)
+
+29. In a return (rule 12), each product can be marked "Está dañado". The money goes back as usual, but the units can't
+    be sold again: they come back to stock and leave it at once as a `loss`, in the same transaction, with the note
+    `Devuelto dañado, venta #N`. If it was a mistake, that loss is undone from Historial like one typed by hand
+    ([stock.md](stock.md) rule 5): the units go back to stock and the money returned doesn't change. If only some
+    units of a product are damaged, they are returned apart.
+
 See [open-questions.md](open-questions.md) for what is still unknown.

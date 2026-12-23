@@ -23,6 +23,14 @@ Cómo se usa la app en el día a día. Para instalarla: [instalar-windows.md](in
 - **Dar de baja** no borra nada: la categoría no se puede elegir para productos nuevos, y los que ya la tienen se
   siguen vendiendo igual. **Activar** la vuelve a dejar como antes.
 
+## Devolver algo dañado
+
+- En **Ventas**, tocar **Devolver**, elegir cuántas unidades y marcar **Está dañado**. La plata vuelve igual, pero el
+  producto no vuelve a la venta: queda como pérdida.
+- Si se marcó por error, ir a **Historial** (`F6`), buscar la pérdida "Devuelto dañado" y tocar **Deshacer**. El
+  producto vuelve al stock y la plata devuelta no cambia.
+- Si de varias unidades iguales solo alguna está dañada, hacer dos devoluciones.
+
 ## Desactivar un producto
 
 - En **Catálogo**, abrir el producto y tocar **Desactivar**. No se borra nada: deja de aparecer en Vender, en la

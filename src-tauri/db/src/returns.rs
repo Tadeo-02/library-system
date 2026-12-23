@@ -12,6 +12,9 @@ pub struct NewReturnItem {
     /// The line of the sale (`SaleItem::id`).
     pub item_id: i64,
     pub qty: i64,
+    /// It came back damaged: the money goes back, but it can't be sold again (rule 29).
+    #[serde(default)]
+    pub damaged: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -28,6 +31,7 @@ struct Line {
     product_id: i64,
     qty: i64,
     amount_cents: i64,
+    damaged: bool,
 }
 
 /// The discount of the first `n` units of a line: the same cents each, and the cents left over one by one to
@@ -89,6 +93,7 @@ fn work_out(conn: &Connection, r: &NewReturn) -> Result<Vec<Line>> {
             product_id: item.product_id,
             qty: it.qty,
             amount_cents: item.unit_price_cents * it.qty - off,
+            damaged: it.damaged,
         });
     }
     Ok(lines)
@@ -105,7 +110,8 @@ pub fn preview(conn: &Connection, r: &NewReturn) -> Result<Preview> {
     Ok(Preview { total_cents })
 }
 
-/// Save a return and put its units back in stock, all or nothing. Returns the sale as it is now.
+/// Save a return and put its units back in stock, all or nothing. Damaged units leave it again as a loss.
+/// Returns the sale as it is now.
 pub fn create(conn: &Connection, r: &NewReturn) -> Result<Sale> {
     let tx = conn.unchecked_transaction()?;
     let lines = work_out(&tx, r)?;
@@ -125,6 +131,18 @@ pub fn create(conn: &Connection, r: &NewReturn) -> Result<Sale> {
              VALUES (?1, ?2, 'return', ?3, 'devolución de un producto')",
             params![l.product_id, l.qty, r.sale_id],
         )?;
+        if l.damaged {
+            // Without `sale_id`, like a loss typed by hand, so Historial shows it and can undo it (rule 29).
+            tx.execute(
+                "INSERT INTO stock_movements (product_id, qty_delta, reason, note)
+                 VALUES (?1, ?2, 'loss', ?3)",
+                params![
+                    l.product_id,
+                    -l.qty,
+                    format!("Devuelto dañado, venta #{}", r.sale_id)
+                ],
+            )?;
+        }
     }
     tx.commit()?;
     sales::get(conn, r.sale_id)
@@ -228,6 +246,7 @@ mod tests {
             items: vec![NewReturnItem {
                 item_id: sale.items[line].id,
                 qty,
+                damaged: false,
             }],
             payment_method: Payment::Cash,
         }
@@ -251,6 +270,50 @@ mod tests {
         assert_eq!((s.items[0].returned_qty, s.returned_cents), (1, 900));
         let m = crate::stock::movements(&conn, a, 1).unwrap();
         assert_eq!((m[0].reason.as_str(), m[0].sale_id), ("return", Some(s.id)));
+    }
+
+    #[test]
+    fn a_damaged_unit_gives_the_money_back_but_leaves_the_stock_as_a_loss() {
+        let conn = open_in_memory().unwrap();
+        let (a, b) = (product(&conn, "A", 1000), product(&conn, "B", 3000));
+        let s = sell(&conn, &[(a, 2), (b, 1)], 0);
+        let mut r = back(&s, 0, 2);
+        r.items[0].damaged = true;
+        r.items.push(back(&s, 1, 1).items[0].clone());
+        let s = create(&conn, &r).unwrap();
+        assert_eq!(s.returned_cents, 5000);
+        // Only the good one can be sold again.
+        assert_eq!((stock(&conn, a), stock(&conn, b)), (8, 10));
+        let moves = crate::stock::movements(&conn, a, 2).unwrap();
+        let got: Vec<_> = moves
+            .iter()
+            .map(|m| (m.reason.as_str(), m.qty_delta))
+            .collect();
+        assert_eq!(got, [("loss", -2), ("return", 2)]);
+        assert_eq!(
+            moves[0].note.as_deref(),
+            Some(format!("Devuelto dañado, venta #{}", s.id).as_str())
+        );
+
+        // It was fine after all: undoing the loss puts it back in stock, once, and the money doesn't change.
+        let history = crate::stock::history(&conn, 10).unwrap();
+        assert_eq!(history.len(), 1);
+        crate::stock::undo(&conn, history[0].id).unwrap();
+        assert_eq!(stock(&conn, a), 10);
+        assert!(crate::stock::undo(&conn, history[0].id).is_err());
+        assert_eq!(sales::get(&conn, s.id).unwrap().returned_cents, 5000);
+    }
+
+    #[test]
+    fn voiding_after_a_damaged_return_gives_back_only_the_rest() {
+        let conn = open_in_memory().unwrap();
+        let a = product(&conn, "A", 1000);
+        let s = sell(&conn, &[(a, 3)], 0);
+        let mut r = back(&s, 0, 1);
+        r.items[0].damaged = true;
+        create(&conn, &r).unwrap();
+        sales::void(&conn, s.id).unwrap();
+        assert_eq!(stock(&conn, a), 9);
     }
 
     #[test]
@@ -306,6 +369,7 @@ mod tests {
         one_bad.items.push(NewReturnItem {
             item_id: s.items[0].id,
             qty: 2,
+            damaged: false,
         });
         let mut foreign = back(&s, 0, 1);
         foreign.items[0].item_id = other.items[0].id;

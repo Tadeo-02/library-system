@@ -1258,6 +1258,7 @@ mod tests {
             items: vec![crate::returns::NewReturnItem {
                 item_id: old.items[0].id,
                 qty: 1,
+                damaged: false,
             }],
             payment_method: Payment::Other,
         };

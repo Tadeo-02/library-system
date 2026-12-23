@@ -12,12 +12,12 @@
    | `purchase`        | Compra            | +      | by hand                                                                 |
    | `return`          | Devolución        | +      | by hand, or voiding a sale                                              |
    | `adjustment`      | Ajuste            | + or − | by hand                                                                 |
-   | `loss`            | Pérdida           | −      | by hand                                                                 |
+   | `loss`            | Pérdida           | −      | by hand, or a damaged return (sales rule 29)                            |
    | `sale`            | Venta             | −      | a sale                                                                  |
    | `auto_adjustment` | Ajuste automático | +      | the server (rule 10); a fair sale (sales rule 21)                       |
 
 4. A movement is never 0.
-5. Undoing a manual movement adds the opposite one, with `undoes` set. Each one can be undone once. Sale
+5. Undoing a manual movement, or the loss of a damaged return (sales rule 29), adds the opposite one, with `undoes` set. Each one can be undone once. Sale
    movements and `initial` can't be undone this way: void the sale instead.
 6. `products.stock_qty` is never typed in the product form after creation.
 

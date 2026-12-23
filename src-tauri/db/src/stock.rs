@@ -144,7 +144,7 @@ pub struct Manual {
     pub undone: bool,
 }
 
-/// The latest movements typed by hand, newest first. Sales have their own history.
+/// The latest movements typed by hand and losses of damaged returns, newest first. Sales have their own history.
 pub fn history(conn: &Connection, limit: u32) -> Result<Vec<Manual>> {
     let mut stmt = conn.prepare(
         "SELECT m.id, p.title, m.qty_delta, m.reason, m.note, m.created_at, m.undoes,
@@ -168,7 +168,7 @@ pub fn history(conn: &Connection, limit: u32) -> Result<Vec<Manual>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Cancel a movement typed by hand with the opposite one. Nothing is deleted.
+/// Cancel a movement typed by hand, or the loss of a damaged return, with the opposite one. Nothing is deleted.
 pub fn undo(conn: &Connection, id: i64) -> Result<Product> {
     let tx = conn.unchecked_transaction()?;
     let (product_id, delta, undone): (i64, i64, bool) = tx
