@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
 	addToCart,
+	discountCents,
 	lineDiscount,
 	lineTotal,
 	setDiscount,
+	setDiscountUnit,
 	setQty,
 	shortLines,
 	subtotal
@@ -31,13 +33,33 @@ describe('cart', () => {
 
 	it('takes a line discount off its line and the subtotal', () => {
 		let c = addToCart(addToCart([], p(1, 100000)), p(2, 50000));
-		c = setDiscount(c, 1, '1.500,50');
+		c = setDiscountUnit(setDiscount(c, 1, '1.500,50'), 1, 'amount');
 		// One more unit keeps the discount: it is for the whole line.
 		c = addToCart(c, p(1, 100000));
 		expect(lineTotal(c[0])).toBe(49950);
 		expect(subtotal(c)).toBe(99950);
 		expect(lineDiscount(c[1])).toBe(0);
 		expect(lineDiscount(setDiscount(c, 1, 'x')[0])).toBeNull();
+	});
+
+	it('takes a percentage of the whole line unless pesos are picked', () => {
+		let c = setDiscount(addToCart([], p(1, 1_000_000)), 1, '20');
+		expect(lineDiscount(c[0])).toBe(200_000);
+		// It follows the quantity.
+		c = setQty(c, 1, 2);
+		expect(lineDiscount(c[0])).toBe(400_000);
+		expect(lineTotal(c[0])).toBe(1_600_000);
+		expect(lineDiscount(setDiscountUnit(c, 1, 'amount')[0])).toBe(2000);
+	});
+
+	it('rounds a percentage down to the cent and refuses more than 100', () => {
+		expect(discountCents('10', 'percent', 1999)).toBe(199);
+		expect(discountCents('7,5 %', 'percent', 1_000_000)).toBe(75_000);
+		expect(discountCents('100', 'percent', 1999)).toBe(1999);
+		expect(discountCents(' ', 'percent', 1999)).toBe(0);
+		for (const typed of ['101', '1500', '-5', 'x'])
+			expect(discountCents(typed, 'percent', 1999), typed).toBeNull();
+		expect(discountCents('1.500', 'amount', 0)).toBe(150_000);
 	});
 
 	it('finds lines short on stock', () => {

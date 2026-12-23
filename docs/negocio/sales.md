@@ -169,4 +169,14 @@ Decision: [0009](../decisiones/0009-online-database-offline-sales.md).
     ([stock.md](stock.md) rule 5): the units go back to stock and the money returned doesn't change. If only some
     units of a product are damaged, they are returned apart.
 
+## Typing a discount (built)
+
+**Assumption**, to confirm with the shop: they mostly think of discounts as a percentage. (Owner, 2026-12-23.)
+
+30. Each discount box, the line's (rule 9) and the sale's (rule 5), has a `%` / `$` switch. It starts in `%` for every
+    product and every sale. A percentage goes from 0 to 100 and is of the full line, or of the subtotal for the
+    sale's. The screen turns it into cents, rounded down, and that amount is what is saved: the sale doesn't keep
+    the percentage. If the quantity changes, so does the amount. The 10 % cap on books doesn't change
+    ([prices.md](prices.md) rule 9): more than that is refused.
+
 See [open-questions.md](open-questions.md) for what is still unknown.

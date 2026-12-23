@@ -48,7 +48,7 @@ export function parseSignedCents(input: string): number | null {
 
 /** Percent text to basis points: "10" -> 1000, "-2.5" -> -250, "7,5%" -> 750. */
 export function parsePercentBp(input: string): number | null {
-	const s = input.trim().replace('%', '').replace(',', '.');
+	const s = input.replace('%', '').replace(',', '.').trim();
 	if (!/^-?\d+(\.\d{1,2})?$/.test(s)) return null;
 	return Math.round(Number(s) * 100);
 }

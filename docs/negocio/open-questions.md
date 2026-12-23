@@ -8,21 +8,22 @@ Questions 4–17 (Windows version, invoicing, merch). That file stays until they
 
 ## New
 
-- **How the shop gives discounts** (sales rules 5 and 9). Today both discount boxes take pesos, and "20" typed for
-  20 % takes $20 off without a warning. The owner asks the shop first (2026-12-17). Typing `$` to mean pesos is
-  ruled out. To ask:
+- **How the shop gives discounts: to confirm.** Each box has a `%` / `$` switch that starts in `%`, on an assumption
+  (sales rule 30; owner, 2026-12-23). To ask:
   1. Do they think of a discount as a percentage, an amount in pesos or the final price?
   2. Always the same percentages (5, 10, 15) or any?
   3. More often on one product or on the whole sale?
   4. When do they give a discount on a book or comic?
   5. How do they enter it in today's system, and what bothers them about it?
 
-  Ideas, depending on the answer: a `%` box only, a `%` / `$` switch next to the box, or buttons with the usual
-  percentages.
-
 - **Payment method "Otro": to confirm with the shop.** It was removed on an assumption (sales rule 28; owner,
   2026-12-23). To ask: do they take anything besides cash, card and transfer (Mercado Pago with QR, a gift voucher,
   a credit note)? If so, a button with that name is added.
+
+- **A sale discount of exactly 10 % refused by one cent.** With books whose line totals aren't a multiple of 10 cents
+  (two at $19,99), the cent left over (sales rule 23) can push one past the 10 % cap ([prices.md](prices.md) rule 9),
+  and the sale is refused. Typing the amount in `$`, a few cents lower, works. To ask the owner: may the cent left
+  over go to a line that still has room, or be dropped? (Reviewer, 2026-12-23.)
 
 - **Something returned damaged: to confirm with the shop.** The app gives the money back and counts it as a loss, on an
   assumption (sales rule 29; owner, 2026-12-23). To ask: do they give the money back, or only swap it for another one?

@@ -23,6 +23,13 @@ Cómo se usa la app en el día a día. Para instalarla: [instalar-windows.md](in
 - **Dar de baja** no borra nada: la categoría no se puede elegir para productos nuevos, y los que ya la tienen se
   siguen vendiendo igual. **Activar** la vuelve a dejar como antes.
 
+## Descuentos
+
+- En **Vender**, el descuento se escribe en porcentaje: `10` es 10 %. Hay una casilla en cada producto y otra para toda
+  la venta.
+- Para descontar un monto en pesos, cambiar el **%** de al lado por **$**.
+- Un libro o cómic lleva hasta 10 % en total. Si se pasa, la app avisa y no guarda la venta.
+
 ## Devolver algo dañado
 
 - En **Ventas**, tocar **Devolver**, elegir cuántas unidades y marcar **Está dañado**. La plata vuelve igual, pero el
