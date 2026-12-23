@@ -19,6 +19,7 @@ export function testProduct(fields: Partial<Product> = {}): Product {
 		is_preorder: false,
 		price_cents: 0,
 		stock_qty: 0,
+		active: true,
 		...fields
 	};
 }

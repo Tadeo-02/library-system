@@ -5,6 +5,7 @@ import {
 	noFilters,
 	parseSizes,
 	seriesLabel,
+	sizesNotice,
 	tagsToOffer,
 	toFilter
 } from './product.ts';
@@ -15,6 +16,20 @@ it('offers an inactive category only to a product saved with it', () => {
 	const tags = [tag(1, true), tag(2, false), tag(3, true)];
 	expect(tagsToOffer(tags, [1], []).map((t) => t.id)).toEqual([3]);
 	expect(tagsToOffer(tags, [], [2]).map((t) => t.id)).toEqual([1, 2, 3]);
+});
+
+it('says which sizes are new and which were brought back', () => {
+	const size = (variant: string, reactivated = false) => ({
+		variant,
+		sku: '12',
+		stock_qty: 3,
+		reactivated
+	});
+	const back = 'Se reactivó el talle L, que estaba desactivado: código interno 12, 3 en stock.';
+	expect(sizesNotice([size('M')])).toBe('Se agregó el talle M.');
+	expect(sizesNotice([size('S'), size('M')])).toBe('Se agregaron 2 talles: S, M.');
+	expect(sizesNotice([size('L', true)])).toBe(back);
+	expect(sizesNotice([size('M'), size('L', true)])).toBe(`Se agregó el talle M. ${back}`);
 });
 
 describe('product labels', () => {

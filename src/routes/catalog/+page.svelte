@@ -15,13 +15,15 @@
 	import { purchaseTotal, unitCost } from '#lib/cost.ts';
 	import { count, reasonLabel } from '#lib/labels.ts';
 	import { formatCents } from '#lib/money.ts';
-	import { noFilters, parseSizes, seriesLabel, toFilter } from '#lib/product.ts';
+	import { noFilters, parseSizes, seriesLabel, sizesNotice, toFilter } from '#lib/product.ts';
 	import Categories from '#lib/Categories.svelte';
 	import ProductFilters from '#lib/ProductFilters.svelte';
 	import ProductForm from '#lib/ProductForm.svelte';
 	import ProductName from '#lib/ProductName.svelte';
 
 	let choice = $state(noFilters());
+	// Only the inactive products, to bring one back (catalog rule 30).
+	let showInactive = $state(false);
 	let options = $state<ProductOptions | null>(null);
 	let rows = $state<Product[]>([]);
 	let total = $state(0);
@@ -36,6 +38,8 @@
 	// Online mode: other PCs that haven't synced in 10 minutes may have sales not sent yet, so a count made
 	// now can end up off (stock rule 14). It warns; it doesn't block.
 	let stalePcs = $state<string[]>([]);
+	// The product has stock: ask before making it inactive (catalog rule 28).
+	let confirmInactive = $state<number | null>(null);
 
 	let qty = $state('');
 	let reason = $state<StockReason>('purchase');
@@ -57,7 +61,10 @@
 	async function load() {
 		const request = ++latest;
 		try {
-			const page = await api.searchProducts(choice.query, toFilter(choice));
+			const page = await api.searchProducts(choice.query, {
+				...toFilter(choice),
+				inactive: showInactive
+			});
 			if (request !== latest) return; // a newer search is on its way
 			rows = page.items;
 			total = page.total;
@@ -82,6 +89,7 @@
 	function clearMessages() {
 		notice = error = '';
 		saveAnyway = null;
+		confirmInactive = null;
 	}
 
 	/** Show the form of a new product, or the merch categories, in the panel. */
@@ -133,7 +141,9 @@
 			const p = await api.createProduct({ ...fields, initial_stock: initialStock });
 			await Promise.all([load(), loadOptions()]);
 			await select(p.id);
-			notice = `Se agregó "${p.title}".`;
+			notice = p.reactivated
+				? `Se reactivó "${p.title}" (${p.variant}), que estaba desactivado: código interno ${p.sku}, ${p.stock_qty} en stock.`
+				: `Se agregó "${p.title}".`;
 		} catch (e) {
 			saveFailed(e, () => create({ ...fields, allow_shared_code: true }, initialStock));
 		}
@@ -160,12 +170,33 @@
 			sizesText = '';
 			sizeStock = {};
 			await load();
-			notice =
-				added.length === 1
-					? `Se agregó el talle ${added[0].variant}.`
-					: `Se agregaron ${added.length} talles: ${added.map((p) => p.variant).join(', ')}.`;
+			notice = sizesNotice(added);
 		} catch (err) {
 			error = String(err);
+		}
+	}
+
+	/** Make the product inactive, or active again. One with stock asks first, with the count of this moment. */
+	async function setActive(active: boolean, anyway = false) {
+		if (!selected) return;
+		const id = selected.id;
+		clearMessages();
+		try {
+			if (!active && !anyway) {
+				const { stock_qty } = await api.productDetail(id);
+				if (selected?.id !== id) return;
+				selected = { ...selected, stock_qty };
+				if (stock_qty > 0) {
+					confirmInactive = id;
+					return;
+				}
+			}
+			const p = await api.setProductActive(id, active);
+			if (selected?.id === id) selected = { ...selected, active: p.active };
+			await Promise.all([load(), loadOptions()]);
+			notice = active ? `Se reactivó "${p.title}".` : `Se desactivó "${p.title}".`;
+		} catch (e) {
+			error = String(e);
 		}
 	}
 
@@ -225,8 +256,14 @@
 			<button onclick={() => open('product')}>Producto nuevo</button>
 			<button class="secondary" onclick={() => open('categories')}>Categorías</button>
 		</ProductFilters>
+		<label class="inactive">
+			<input type="checkbox" bind:checked={showInactive} />
+			Ver desactivados
+		</label>
 		<p class="muted count" role="status">
-			{count(total, 'producto', 'productos')}{total > rows.length
+			{showInactive
+				? count(total, 'producto desactivado', 'productos desactivados')
+				: count(total, 'producto', 'productos')}{total > rows.length
 				? `, se muestran los primeros ${rows.length}. Buscar o filtrar para ver menos.`
 				: ''}
 		</p>
@@ -277,6 +314,16 @@
 				<button class="secondary small" onclick={() => (stalePcs = [])}>No</button>
 			</p>
 		{/if}
+		{#if selected && confirmInactive === selected.id}
+			<p class="error" role="alert">
+				"{selected.title}" tiene {count(selected.stock_qty, 'unidad', 'unidades')} en stock. Si se desactiva,
+				no aparece más para vender. El stock no cambia.
+				<button class="danger small" onclick={() => setActive(false, true)}>
+					Desactivar igual
+				</button>
+				<button class="secondary small" onclick={() => (confirmInactive = null)}>No</button>
+			</p>
+		{/if}
 		{#if creating}
 			<h2>Producto nuevo</h2>
 			<ProductForm
@@ -290,6 +337,14 @@
 		{:else if selected}
 			<h2><span>Editar</span><span class="muted">#{selected.id}</span></h2>
 			<p class="panel-title">{selected.title}</p>
+			<p class="state">
+				{#if !selected.active}
+					<span>Desactivado: no aparece para vender.</span>
+				{/if}
+				<button class="secondary small" onclick={() => setActive(!selected?.active)}>
+					{selected.active ? 'Desactivar' : 'Reactivar'}
+				</button>
+			</p>
 
 			<h2><span>Stock</span><span>{selected.stock_qty} en stock</span></h2>
 			<form class="move" onsubmit={moveStock}>
@@ -428,6 +483,18 @@
 		font-size: 18px;
 		font-weight: 600;
 		margin: 6px 0 10px;
+	}
+	.state {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin: 0 0 10px;
+	}
+	.inactive {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		margin-bottom: 6px;
 	}
 	.move {
 		display: grid;

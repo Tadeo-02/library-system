@@ -1,4 +1,4 @@
-import type { Contributor, Filter, Kind, Product, Tag } from './api.ts';
+import type { Contributor, Filter, Kind, LoadedProduct, Product, Tag } from './api.ts';
 
 /** "Akira Vol. 3", "Saga #12", or just the series. */
 export function seriesLabel(p: Pick<Product, 'series' | 'issue_number' | 'volume'>): string {
@@ -23,6 +23,22 @@ export function parseSizes(text: string): string[] {
 		.split(',')
 		.map((s) => s.trim())
 		.filter(Boolean);
+}
+
+/** What to say after "Agregar talles": which sizes are new and which were inactive (catalog rule 29). */
+export function sizesNotice(
+	added: Pick<LoadedProduct, 'variant' | 'sku' | 'stock_qty' | 'reactivated'>[]
+): string {
+	const fresh = added.filter((p) => !p.reactivated).map((p) => p.variant);
+	const said = added
+		.filter((p) => p.reactivated)
+		.map(
+			(p) =>
+				`Se reactivó el talle ${p.variant}, que estaba desactivado: código interno ${p.sku}, ${p.stock_qty} en stock.`
+		);
+	if (fresh.length === 1) said.unshift(`Se agregó el talle ${fresh[0]}.`);
+	else if (fresh.length) said.unshift(`Se agregaron ${fresh.length} talles: ${fresh.join(', ')}.`);
+	return said.join(' ');
 }
 
 /** Contributors to edit. Older products only have the author text, "Moore; Gibbons". */

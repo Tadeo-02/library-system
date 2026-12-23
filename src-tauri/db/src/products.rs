@@ -58,6 +58,8 @@ pub struct Product {
     pub is_preorder: bool,
     pub price_cents: i64,
     pub stock_qty: i64,
+    /// Inactive products are hidden from the counter, never deleted (catalog rules 8 and 27).
+    pub active: bool,
 }
 
 /// Everything the edit form shows.
@@ -118,7 +120,8 @@ pub struct NewProduct {
 }
 
 const COLUMNS: &str = "p.id, p.kind, p.isbn, p.barcode, p.title, p.authors, pub.name, p.series,
-     p.issue_number, p.volume, p.edition, p.variant, p.is_preorder, p.price_cents, p.stock_qty, p.sku";
+     p.issue_number, p.volume, p.edition, p.variant, p.is_preorder, p.price_cents, p.stock_qty, p.sku,
+     p.active";
 const FROM: &str = "products p LEFT JOIN publishers pub ON pub.id = p.publisher_id";
 
 fn from_row(r: &Row) -> rusqlite::Result<Product> {
@@ -139,6 +142,7 @@ fn from_row(r: &Row) -> rusqlite::Result<Product> {
         price_cents: r.get(13)?,
         stock_qty: r.get(14)?,
         sku: r.get(15)?,
+        active: r.get(16)?,
     })
 }
 
@@ -191,16 +195,38 @@ fn checked_code(code: &Option<String>) -> Result<Option<String>> {
     Ok(Some(code))
 }
 
-pub fn create(conn: &Connection, p: &NewProduct) -> Result<Product> {
+/// A product just loaded: a new one, or an inactive size made active again (catalog rule 29).
+#[derive(Debug, Clone, Serialize)]
+pub struct Loaded {
+    #[serde(flatten)]
+    pub product: Product,
+    pub reactivated: bool,
+}
+
+/// Load a product from the form.
+pub fn load(conn: &Connection, p: &NewProduct) -> Result<Loaded> {
     let tx = conn.unchecked_transaction()?;
     tags::check_active(&tx, None, &p.fields.tag_ids)?;
-    let id = insert(&tx, p)?;
+    let (id, reactivated) = insert_or_reactivate(&tx, p)?;
     tx.commit()?;
-    get(conn, id)
+    Ok(Loaded {
+        product: get(conn, id)?,
+        reactivated,
+    })
+}
+
+/// `load`, for callers that don't need to know whether it was an inactive one.
+pub fn create(conn: &Connection, p: &NewProduct) -> Result<Product> {
+    Ok(load(conn, p)?.product)
 }
 
 /// `create` without its own transaction, for callers that add many products in one.
 pub fn insert(conn: &Connection, p: &NewProduct) -> Result<i64> {
+    Ok(insert_or_reactivate(conn, p)?.0)
+}
+
+/// The product's id, and whether it is an inactive size made active again (catalog rule 29).
+fn insert_or_reactivate(conn: &Connection, p: &NewProduct) -> Result<(i64, bool)> {
     if p.initial_stock < 0 {
         return Err(Error::Invalid(
             "El stock inicial no puede ser negativo".into(),
@@ -208,6 +234,14 @@ pub fn insert(conn: &Connection, p: &NewProduct) -> Result<i64> {
     }
     if p.fields.price_cents < 0 {
         return Err(Error::Invalid("El precio no puede ser negativo".into()));
+    }
+    if p.fields.kind == Kind::Other
+        && let Some(size) = blank_to_none(&p.fields.variant)
+        && let Some(same) = find_size(conn, 0, p.fields.title.trim(), size)?
+        && !same.active
+    {
+        reactivate_size(conn, same.id, p)?;
+        return Ok((same.id, true));
     }
     // The price goes in here, so setting it doesn't count as a price change in the history.
     conn.execute(
@@ -217,13 +251,43 @@ pub fn insert(conn: &Connection, p: &NewProduct) -> Result<i64> {
     let id = conn.last_insert_rowid();
     assign_internal_code(conn, id)?;
     write_fields(conn, id, &p.fields)?;
-    if p.initial_stock > 0 {
+    add_initial_stock(conn, id, p.initial_stock)?;
+    Ok((id, false))
+}
+
+fn add_initial_stock(conn: &Connection, id: i64, qty: i64) -> Result<()> {
+    if qty > 0 {
         conn.execute(
             "INSERT INTO stock_movements (product_id, qty_delta, reason) VALUES (?1, ?2, 'initial')",
-            params![id, p.initial_stock],
+            params![id, qty],
         )?;
     }
-    Ok(id)
+    Ok(())
+}
+
+/// Catalog rule 29: an inactive size loaded again keeps its code, stock and history, and takes the price, cost
+/// and tags just loaded. The initial stock is added to what it had.
+fn reactivate_size(conn: &Connection, id: i64, p: &NewProduct) -> Result<()> {
+    check_fields(conn, &p.fields)?;
+    conn.execute(
+        "UPDATE products SET active = 1, price_cents = ?2, cost_cents = ?3, updated_at = datetime('now')
+          WHERE id = ?1",
+        params![id, p.fields.price_cents, p.fields.cost_cents],
+    )?;
+    tags::set(conn, id, &p.fields.tag_ids)?;
+    add_initial_stock(conn, id, p.initial_stock)
+}
+
+/// Make a product inactive, or active again (catalog rule 27). Nothing else changes, its stock neither.
+pub fn set_active(conn: &Connection, id: i64, active: bool) -> Result<Product> {
+    let changed = conn.execute(
+        "UPDATE products SET active = ?2, updated_at = datetime('now') WHERE id = ?1",
+        params![id, active],
+    )?;
+    if changed == 0 {
+        return Err(Error::NotFound);
+    }
+    get(conn, id)
 }
 
 /// Give a product the next internal code: one more than the highest numeric code so far.
@@ -253,9 +317,9 @@ pub fn update(conn: &Connection, id: i64, fields: &Fields) -> Result<Product> {
     get(conn, id)
 }
 
-fn write_fields(conn: &Connection, id: i64, f: &Fields) -> Result<()> {
-    let title = f.title.trim();
-    if title.is_empty() {
+/// The checks that don't depend on which product it is.
+fn check_fields(conn: &Connection, f: &Fields) -> Result<()> {
+    if f.title.trim().is_empty() {
         return Err(Error::Invalid("Falta el título".into()));
     }
     if f.price_cents < 0 {
@@ -269,8 +333,7 @@ fn write_fields(conn: &Connection, id: i64, f: &Fields) -> Result<()> {
             "Las páginas y el total de la serie tienen que ser más de cero".into(),
         ));
     }
-    let release_date = blank_to_none(&f.release_date);
-    if let Some(date) = release_date {
+    if let Some(date) = blank_to_none(&f.release_date) {
         let valid: bool = conn.query_row("SELECT ?1 IS date(?1)", [date], |r| r.get(0))?;
         if !valid {
             return Err(Error::Invalid("La fecha de salida no es válida".into()));
@@ -281,6 +344,22 @@ fn write_fields(conn: &Connection, id: i64, f: &Fields) -> Result<()> {
             "Elegir una categoría para el merch: taza, remera, juguete…".into(),
         ));
     }
+    if f.kind == Kind::Other
+        && (blank_to_none(&f.isbn).is_some() || blank_to_none(&f.barcode).is_some())
+    {
+        return Err(Error::Invalid(
+            "El merch no lleva ISBN ni código de barras. Usar el código interno".into(),
+        ));
+    }
+    if f.kind == Kind::Other && f.is_preorder {
+        return Err(Error::Invalid("El merch no puede ser preventa".into()));
+    }
+    Ok(())
+}
+
+fn write_fields(conn: &Connection, id: i64, f: &Fields) -> Result<()> {
+    check_fields(conn, f)?;
+    let title = f.title.trim();
     // The form sends the code back on every save: only a changed one is checked, so an automatic code longer
     // than what can be typed (rule 9) never blocks editing.
     let current: Option<String> =
@@ -293,14 +372,6 @@ fn write_fields(conn: &Connection, id: i64, f: &Fields) -> Result<()> {
     };
     let isbn = checked_code(&f.isbn)?;
     let barcode = checked_code(&f.barcode)?;
-    if f.kind == Kind::Other && (isbn.is_some() || barcode.is_some()) {
-        return Err(Error::Invalid(
-            "El merch no lleva ISBN ni código de barras. Usar el código interno".into(),
-        ));
-    }
-    if f.kind == Kind::Other && f.is_preorder {
-        return Err(Error::Invalid("El merch no puede ser preventa".into()));
-    }
     if f.kind == Kind::Other
         && let Some(size) = blank_to_none(&f.variant)
     {
@@ -342,7 +413,7 @@ fn write_fields(conn: &Connection, id: i64, f: &Fields) -> Result<()> {
         ":variant": blank_to_none(&f.variant),
         ":format": blank_to_none(&f.format),
         ":pages": f.pages,
-        ":release_date": release_date,
+        ":release_date": blank_to_none(&f.release_date),
         ":is_preorder": f.is_preorder,
         ":price_cents": f.price_cents,
         ":cost_cents": f.cost_cents,
@@ -374,39 +445,65 @@ fn checked_internal_code(conn: &Connection, id: i64, typed: &str) -> Result<Stri
             "El código interno lleva {MAX_CODE_DIGITS} números como mucho. Revisar lo escrito"
         )));
     }
-    let other: Option<String> = conn
+    let other: Option<(String, bool)> = conn
         .query_row(
-            "SELECT title FROM products WHERE sku = ?1 AND id <> ?2",
+            "SELECT title, active FROM products WHERE sku = ?1 AND id <> ?2",
             params![sku, id],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
     match other {
-        Some(title) => Err(Error::Invalid(format!(
-            "El código interno {sku} ya lo tiene \"{title}\". Usar otro"
+        Some((title, active)) => Err(Error::Invalid(format!(
+            "El código interno {sku} ya lo tiene \"{title}\"{}. Usar otro",
+            if active { "" } else { ", desactivado" }
         ))),
         None => Ok(sku.to_owned()),
     }
 }
 
-/// Catalog rule 19: two merch products with the same title never have the same size, case ignored. Compared in
-/// Rust, because SQLite's `NOCASE` ignores case only for ASCII: "Única" and "ÚNICA" would pass.
+/// A merch product that already has a title and size.
+struct SameSize {
+    id: i64,
+    sku: Option<String>,
+    active: bool,
+}
+
+/// Catalog rule 19: two merch products with the same title never have the same size, case ignored, and inactive
+/// ones count.
 fn check_size_free(conn: &Connection, id: i64, title: &str, size: &str) -> Result<()> {
+    let Some(same) = find_size(conn, id, title, size)? else {
+        return Ok(());
+    };
+    Err(Error::Invalid(if same.active {
+        format!("Ya hay un \"{title}\" en talle {size}. Usar otro talle")
+    } else {
+        format!(
+            "Ya hay un \"{title}\" en talle {size}, desactivado (código interno {}). Reactivarlo o usar otro talle",
+            same.sku.unwrap_or_default()
+        )
+    }))
+}
+
+/// The merch product, other than `id`, with this title and size. Compared in Rust, because SQLite's `NOCASE`
+/// ignores case only for ASCII: "Única" and "ÚNICA" would pass.
+fn find_size(conn: &Connection, id: i64, title: &str, size: &str) -> Result<Option<SameSize>> {
     let (title_key, size_key) = (title.to_lowercase(), size.to_lowercase());
     let mut stmt = conn.prepare_cached(
-        "SELECT title, variant FROM products
-          WHERE active = 1 AND id <> ?1 AND kind = 'other' AND variant IS NOT NULL",
+        "SELECT title, variant, id, sku, active FROM products
+          WHERE id <> ?1 AND kind = 'other' AND variant IS NOT NULL ORDER BY active DESC",
     )?;
     let mut rows = stmt.query([id])?;
     while let Some(r) = rows.next()? {
         let (t, v): (String, String) = (r.get(0)?, r.get(1)?);
         if t.to_lowercase() == title_key && v.to_lowercase() == size_key {
-            return Err(Error::Invalid(format!(
-                "Ya hay un \"{title}\" en talle {size}. Usar otro talle"
-            )));
+            return Ok(Some(SameSize {
+                id: r.get(2)?,
+                sku: r.get(3)?,
+                active: r.get(4)?,
+            }));
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 /// One size to add with `add_sizes`.
@@ -418,8 +515,9 @@ pub struct NewSize {
 }
 
 /// Catalog rules 16 to 18: create other sizes of a merch item, each its own product with its own internal code
-/// and stock. They copy its title, price, cost and its Categoría, Marca and Personaje tags. All or nothing.
-pub fn add_sizes(conn: &Connection, id: i64, sizes: &[NewSize]) -> Result<Vec<Product>> {
+/// and stock. They copy its title, price, cost and its Categoría, Marca and Personaje tags. A size that an
+/// inactive product has makes that one active again (rule 29). All or nothing.
+pub fn add_sizes(conn: &Connection, id: i64, sizes: &[NewSize]) -> Result<Vec<Loaded>> {
     let tx = conn.unchecked_transaction()?;
     let original = get(&tx, id)?;
     if original.kind != Kind::Other {
@@ -450,14 +548,14 @@ pub fn add_sizes(conn: &Connection, id: i64, sizes: &[NewSize]) -> Result<Vec<Pr
         tx.query_row("SELECT cost_cents FROM products WHERE id = ?1", [id], |r| {
             r.get(0)
         })?;
-    let mut ids = Vec::with_capacity(sizes.len());
+    let mut loaded = Vec::with_capacity(sizes.len());
     for size in sizes {
         if size.variant.trim().is_empty() {
             return Err(Error::Invalid(
                 "Hay un talle vacío en la lista. Borrar la coma que sobra".into(),
             ));
         }
-        let new_id = insert(
+        loaded.push(insert_or_reactivate(
             &tx,
             &NewProduct {
                 fields: Fields {
@@ -471,11 +569,18 @@ pub fn add_sizes(conn: &Connection, id: i64, sizes: &[NewSize]) -> Result<Vec<Pr
                 },
                 initial_stock: size.initial_stock,
             },
-        )?;
-        ids.push(new_id);
+        )?);
     }
     tx.commit()?;
-    ids.into_iter().map(|id| get(conn, id)).collect()
+    loaded
+        .into_iter()
+        .map(|(id, reactivated)| {
+            Ok(Loaded {
+                product: get(conn, id)?,
+                reactivated,
+            })
+        })
+        .collect()
 }
 
 fn ensure_publisher(conn: &Connection, name: &str) -> Result<i64> {
@@ -493,21 +598,24 @@ fn ensure_publisher(conn: &Connection, name: &str) -> Result<i64> {
 /// The end of the "shared code" message. The UI looks for it to offer "save anyway".
 const SHARED_CODE: &str = "ya usa este código";
 
-/// Refuse a code another product has, unless this product already had it.
+/// Refuse a code another product has, inactive ones too, unless this product already had it (catalog rule 3).
 fn check_not_shared(conn: &Connection, id: i64, code: &str) -> Result<()> {
-    let other: Option<String> = conn
+    let other: Option<(String, bool)> = conn
         .query_row(
-            "SELECT title FROM products
-              WHERE active = 1 AND id <> ?1 AND (isbn = ?2 OR barcode = ?2)
+            "SELECT title, active FROM products
+              WHERE id <> ?1 AND (isbn = ?2 OR barcode = ?2)
                 AND NOT EXISTS (SELECT 1 FROM products
                                  WHERE id = ?1 AND (isbn = ?2 OR barcode = ?2))
-              LIMIT 1",
+              ORDER BY active DESC LIMIT 1",
             params![id, code],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
     match other {
-        Some(title) => Err(Error::Invalid(format!("\"{title}\" {SHARED_CODE}"))),
+        Some((title, active)) => Err(Error::Invalid(format!(
+            "\"{title}\"{} {SHARED_CODE}",
+            if active { "" } else { ", desactivado," }
+        ))),
         None => Ok(()),
     }
 }
@@ -570,6 +678,8 @@ pub struct Filter {
     pub series: Option<String>,
     /// Products must have all of these tags.
     pub tag_ids: Vec<i64>,
+    /// Only the inactive products, instead of only the active ones (catalog rule 30).
+    pub inactive: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -579,7 +689,7 @@ pub struct Page {
     pub total: i64,
 }
 
-const MATCHES: &str = "p.active = 1
+const MATCHES: &str = "p.active = :active
     AND (:q = '' OR p.title LIKE :like ESCAPE '\\' OR p.authors LIKE :like ESCAPE '\\'
          OR p.series LIKE :like ESCAPE '\\' OR p.isbn = :code OR p.barcode = :code
          OR p.sku = :code)
@@ -627,13 +737,14 @@ fn select_matches<T>(
             ":publisher": filter.publisher_id,
             ":series": blank_to_none(&filter.series),
             ":tags": tags,
+            ":active": !filter.inactive,
         },
         row,
     )?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Search active products by title, author, series, ISBN, barcode or internal code, plus filters.
+/// Search products (active ones, unless the filter asks for the inactive) by title, author, series, ISBN, barcode or internal code, plus filters.
 /// An exact code match (a scanner read or a typed internal code) comes first, then by series and number,
 /// so volume 2 comes before volume 10.
 pub fn search(conn: &Connection, query: &str, filter: &Filter, limit: u32) -> Result<Page> {
@@ -925,7 +1036,9 @@ pub(crate) mod tests {
 
         let added = add_sizes(&conn, s.id, &sizes(&[("M", 3), ("L", 0)])).unwrap();
         assert_eq!(added.len(), 2);
-        for (p, (size, stock)) in added.iter().zip([("M", 3), ("L", 0)]) {
+        for (loaded, (size, stock)) in added.iter().zip([("M", 3), ("L", 0)]) {
+            assert!(!loaded.reactivated);
+            let p = &loaded.product;
             assert_eq!(p.title, "Remera Batman");
             assert_eq!(p.kind, Kind::Other);
             assert_eq!(p.variant.as_deref(), Some(size));
@@ -944,12 +1057,12 @@ pub(crate) mod tests {
             want.retain(|&t| t != genre);
             assert_eq!(tags::for_product(&conn, p.id).unwrap(), want);
         }
-        assert_ne!(added[0].sku, added[1].sku);
+        assert_ne!(added[0].product.sku, added[1].product.sku);
 
         // Each one is edited on its own after that.
         let mut m = tshirt(&conn, Some("M")).fields;
         m.price_cents = 2_800_000;
-        update(&conn, added[0].id, &m).unwrap();
+        update(&conn, added[0].product.id, &m).unwrap();
         assert_eq!(get(&conn, s.id).unwrap().price_cents, 2_500_000);
 
         // Listed together, in the order they were created (rule 20).
@@ -1025,10 +1138,12 @@ pub(crate) mod tests {
         // Saving a product again with its own size is fine.
         update(&conn, s.id, &tshirt(&conn, Some("S")).fields).unwrap();
 
-        // Only active products count (rule 19, rule 8).
-        conn.execute("UPDATE products SET active = 0 WHERE id = ?1", [m.id])
-            .unwrap();
-        create(&conn, &tshirt(&conn, Some("M"))).unwrap();
+        // Inactive products count too.
+        set_active(&conn, m.id, false).unwrap();
+        let error = update(&conn, s.id, &tshirt(&conn, Some("m")).fields)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("desactivado (código interno"), "{error}");
 
         // Another title, or a book, can use the same size.
         let mut cup = tshirt(&conn, Some("S"));
@@ -1038,6 +1153,111 @@ pub(crate) mod tests {
         a.fields.variant = Some("S".into());
         create(&conn, &a).unwrap();
         create(&conn, &a).unwrap();
+    }
+
+    #[test]
+    fn an_inactive_product_is_hidden_and_keeps_everything() {
+        let conn = open_in_memory().unwrap();
+        let a = create(&conn, &comic("Saga", "1", 399, 3)).unwrap();
+        let b = create(&conn, &comic("Saga", "2", 399, 1)).unwrap();
+        let inactive = Filter {
+            inactive: true,
+            ..Filter::default()
+        };
+
+        // With stock too (rule 28).
+        let off = set_active(&conn, a.id, false).unwrap();
+        assert!(!off.active);
+        assert_eq!((off.stock_qty, off.sku.clone()), (3, a.sku.clone()));
+        let code = a.sku.as_deref().unwrap();
+        assert!(find_by_code(&conn, code).unwrap().is_empty());
+        assert_eq!(
+            matching_ids(&conn, "saga", &Filter::default()).unwrap(),
+            [b.id]
+        );
+        assert_eq!(matching_ids(&conn, "saga", &inactive).unwrap(), [a.id]);
+        // Its code is still taken, and the message says by an inactive one.
+        let mut other = comic("Akira", "1", 399, 0);
+        other.fields.sku = a.sku.clone();
+        let error = create(&conn, &other).unwrap_err().to_string();
+        assert!(error.contains("desactivado"), "{error}");
+
+        let on = set_active(&conn, a.id, true).unwrap();
+        assert!(on.active);
+        assert_eq!((on.stock_qty, on.price_cents), (3, 399));
+        assert_eq!(find_by_code(&conn, code).unwrap()[0].id, a.id);
+        assert_eq!(search(&conn, "", &inactive, 10).unwrap().total, 0);
+        assert!(matches!(
+            set_active(&conn, 999, false),
+            Err(Error::NotFound)
+        ));
+    }
+
+    #[test]
+    fn loading_an_inactive_size_brings_it_back() {
+        let conn = open_in_memory().unwrap();
+        let old = create(&conn, &tshirt(&conn, Some("M"))).unwrap();
+        set_active(&conn, old.id, false).unwrap();
+
+        let mut again = tshirt(&conn, Some(" m "));
+        again.fields.title = "REMERA BATMAN".into();
+        again.fields.sku = Some("777".into());
+        again.fields.price_cents = 3_000_000;
+        again.fields.cost_cents = 1_500_000;
+        again.fields.tag_ids = vec![tags::ensure(&conn, "category", "Ropa").unwrap()];
+        again.initial_stock = 5;
+
+        // The usual checks still hold, and a refused one stays inactive.
+        let mut bad = again.clone();
+        bad.fields.tag_ids = vec![];
+        assert!(load(&conn, &bad).is_err());
+        bad = again.clone();
+        bad.fields.cost_cents = -1;
+        assert!(load(&conn, &bad).is_err());
+        assert!(!get(&conn, old.id).unwrap().active);
+
+        let back = load(&conn, &again).unwrap();
+        assert!(back.reactivated);
+        let p = &back.product;
+        assert_eq!((p.id, p.sku.clone(), p.active), (old.id, old.sku, true));
+        assert_eq!(p.title, "Remera Batman");
+        assert_eq!((p.price_cents, p.stock_qty), (3_000_000, 2 + 5));
+        let d = detail(&conn, old.id).unwrap();
+        assert_eq!(d.cost_cents, 1_500_000);
+        assert_eq!(d.tag_ids, again.fields.tag_ids);
+        let count = |sql: &str| -> i64 { conn.query_row(sql, [old.id], |r| r.get(0)).unwrap() };
+        assert_eq!(
+            count("SELECT COUNT(*) FROM stock_movements WHERE product_id = ?1"),
+            2
+        );
+        assert_eq!(
+            count("SELECT COUNT(*) FROM price_changes WHERE product_id = ?1"),
+            1
+        );
+
+        // Now that it is active, the same size is refused again.
+        assert!(load(&conn, &again).is_err());
+    }
+
+    #[test]
+    fn add_sizes_brings_back_an_inactive_size() {
+        let conn = open_in_memory().unwrap();
+        let s = create(&conn, &tshirt(&conn, Some("S"))).unwrap();
+        let m = create(&conn, &tshirt(&conn, Some("M"))).unwrap();
+        set_active(&conn, m.id, false).unwrap();
+
+        // All or none: the repeated size leaves the old one inactive.
+        assert!(add_sizes(&conn, s.id, &sizes(&[("M", 1), ("S", 1)])).is_err());
+        assert!(!get(&conn, m.id).unwrap().active);
+        assert_eq!(get(&conn, m.id).unwrap().stock_qty, 2);
+
+        let added = add_sizes(&conn, s.id, &sizes(&[("m", 1), ("L", 1)])).unwrap();
+        let got: Vec<_> = added
+            .iter()
+            .map(|l| (l.reactivated, l.product.stock_qty))
+            .collect();
+        assert_eq!(got, [(true, 3), (false, 1)]);
+        assert_eq!(added[0].product.id, m.id);
     }
 
     #[test]
@@ -1131,11 +1351,19 @@ pub(crate) mod tests {
         let conn = open_in_memory().unwrap();
         let mut a = comic("Spider-Man #1", "1", 100, 0);
         a.fields.barcode = Some("7503058808770".into());
-        create(&conn, &a).unwrap();
+        let a_id = create(&conn, &a).unwrap().id;
         let mut b = comic("Spider-Man #1 Variant 2", "1", 100, 0);
         b.fields.isbn = Some("7503058808770".into());
         let err = create(&conn, &b).unwrap_err().to_string();
         assert_eq!(err, format!("\"Spider-Man #1\" {SHARED_CODE}"));
+        // An inactive product still has its code.
+        set_active(&conn, a_id, false).unwrap();
+        let err = create(&conn, &b).unwrap_err().to_string();
+        assert_eq!(
+            err,
+            format!("\"Spider-Man #1\", desactivado, {SHARED_CODE}")
+        );
+        set_active(&conn, a_id, true).unwrap();
 
         b.fields.allow_shared_code = true;
         let b_id = create(&conn, &b).unwrap().id;
