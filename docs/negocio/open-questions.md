@@ -20,11 +20,6 @@ Questions 4–17 (Windows version, invoicing, merch). That file stays until they
   2026-12-23). To ask: do they take anything besides cash, card and transfer (Mercado Pago with QR, a gift voucher,
   a credit note)? If so, a button with that name is added.
 
-- **A sale discount of exactly 10 % refused by one cent.** With books whose line totals aren't a multiple of 10 cents
-  (two at $19,99), the cent left over (sales rule 23) can push one past the 10 % cap ([prices.md](prices.md) rule 9),
-  and the sale is refused. Typing the amount in `$`, a few cents lower, works. To ask the owner: may the cent left
-  over go to a line that still has room, or be dropped? (Reviewer, 2026-12-23.)
-
 - **Exchanges: to confirm with the shop.** The customer pays the difference or gets it back, on an assumption (sales
   rules 31 to 34; owner, 2026-12-23). To ask: when the new product costs less, do they give the money back?
 

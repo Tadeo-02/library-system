@@ -67,6 +67,29 @@ export function subtotal(cart: CartLine[]): number {
 	return cart.reduce((sum, l) => sum + lineTotal(l), 0);
 }
 
+/**
+ * A sale discount typed in %, in cents, without the cents left over that no line has room for (sales rule 23): a
+ * book or comic takes 10 % at most. A discount that is really over the cap comes back as it is, and the app refuses it.
+ */
+export function fitSaleDiscount(cart: CartLine[], discount: number): number {
+	const sub = subtotal(cart);
+	// A quantity like 1.5 isn't valid, and the app says so when charging.
+	if (sub <= 0 || !Number.isSafeInteger(sub) || cart.some((l) => !Number.isInteger(l.qty)))
+		return discount;
+	let rooms = 0;
+	for (const l of cart) {
+		const total = lineTotal(l);
+		const room =
+			l.product.kind === 'other'
+				? total
+				: Math.floor((l.product.price_cents * l.qty) / 10) - (lineDiscount(l) ?? 0);
+		// The product of two amounts can be over what a number holds exactly.
+		if ((BigInt(discount) * BigInt(total)) / BigInt(sub) > BigInt(room)) return discount;
+		rooms += room;
+	}
+	return Math.min(discount, rooms);
+}
+
 /** Lines asking for more than is in stock. */
 export function shortLines(cart: CartLine[]): CartLine[] {
 	return cart.filter((l) => l.qty > l.product.stock_qty);

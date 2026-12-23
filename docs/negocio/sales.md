@@ -105,9 +105,11 @@ started here in UTC, because the server's clock may be in another time zone.
     `discount × line total ÷ subtotal`. The line total is what is left after the line's own discount (rule 9), so
     no line goes below 0. (Owner, 2026-12-17.) A return gives back the line's price less its share (rule 12), and the
     shares of book lines count against the book cap ([prices.md](prices.md) rule 9). (Owner, 2026-12-16.)
-23. Each share is rounded down to the cent, and the cents left over go one by one to the largest lines, so the
-    shares add up to the discount exactly. Returning part of a line gives back its share per unit, worked out
-    the same way. (Owner, 2026-12-16.)
+23. Each share is rounded down to the cent, and the cents left over go one by one to the largest lines that have room
+    for them, so the shares add up to the discount exactly. A book or comic has room up to its 10 % cap
+    ([prices.md](prices.md) rule 9). If no line has room, a discount typed in % leaves those cents out: Vender shows
+    and charges the total without them. (Owner, 2026-12-23.) The shares are saved with the sale. Returning part of a
+    line gives back its share per unit, worked out the same way. (Owner, 2026-12-16.)
 
 ## Preorders picked up (built)
 

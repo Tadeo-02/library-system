@@ -190,8 +190,8 @@ struct Line<'a> {
 }
 
 /// Check the amounts of a sale: each line's discount (rule 9), the sale's discount (rule 5) and the 10 % cap on
-/// books and comics (prices rule 9). Returns the subtotal.
-fn check_money(lines: &[Line], sale_discount: i64) -> Result<i64> {
+/// books and comics (prices rule 9). Returns the subtotal and each line's part of the sale's discount.
+fn check_money(lines: &[Line], sale_discount: i64) -> Result<(i64, Vec<i64>)> {
     let too_big = || Error::Invalid("La venta es demasiado grande".into());
     let mut subtotal: i64 = 0;
     let mut totals = Vec::with_capacity(lines.len());
@@ -213,10 +213,14 @@ fn check_money(lines: &[Line], sale_discount: i64) -> Result<i64> {
             "El descuento tiene que estar entre 0 y el subtotal".into(),
         ));
     }
-    for (l, share) in lines.iter().zip(shares(sale_discount, &totals)) {
-        // Both are within the line's full price, so nothing here overflows.
-        let cap = l.unit_price_cents * l.qty / 10;
-        if matches!(l.kind, Some(Kind::Book | Kind::Comic)) && l.discount_cents + share > cap {
+    let rooms: Vec<i64> = lines
+        .iter()
+        .zip(&totals)
+        .map(|(l, &total)| room(l.kind, l.unit_price_cents * l.qty, l.discount_cents, total))
+        .collect();
+    let parts = shares(sale_discount, &totals, &rooms);
+    for ((l, share), room) in lines.iter().zip(&parts).zip(&rooms) {
+        if matches!(l.kind, Some(Kind::Book | Kind::Comic)) && share > room {
             return Err(Error::Invalid(format!(
                 "\"{}\": por ley, un libro o cómic lleva hasta 10 % de descuento, contando su parte del \
                  descuento de la venta. Bajar el descuento.",
@@ -224,12 +228,23 @@ fn check_money(lines: &[Line], sale_discount: i64) -> Result<i64> {
             )));
         }
     }
-    Ok(subtotal)
+    Ok((subtotal, parts))
+}
+
+/// How much of the sale discount a line can take: a book or comic, what its own discount leaves of the 10 % cap
+/// (prices rule 9); anything else, its whole total.
+fn room(kind: Option<Kind>, full: i64, own_discount: i64, total: i64) -> i64 {
+    match kind {
+        Some(Kind::Book | Kind::Comic) => full / 10 - own_discount,
+        _ => total,
+    }
 }
 
 /// Each line's part of the sale discount (rules 22 and 23): in proportion to its total, rounded down to the
-/// cent. The cents left over go one by one to the largest lines. `discount` is at most the sum of `totals`.
-pub(crate) fn shares(discount: i64, totals: &[i64]) -> Vec<i64> {
+/// cent. The cents left over go one by one to the largest lines that have room for them. `discount` is at most
+/// the sum of `totals`. If no line has room, they go to the largest ones anyway, so the parts always add up, and
+/// `check_money` refuses the sale.
+fn shares(discount: i64, totals: &[i64], rooms: &[i64]) -> Vec<i64> {
     let subtotal: i128 = totals.iter().map(|&t| i128::from(t)).sum();
     if subtotal == 0 {
         return vec![0; totals.len()];
@@ -239,13 +254,35 @@ pub(crate) fn shares(discount: i64, totals: &[i64]) -> Vec<i64> {
         // At most `t`, so it fits.
         .map(|&t| (i128::from(discount) * i128::from(t) / subtotal) as i64)
         .collect();
-    let left = discount - parts.iter().sum::<i64>();
+    // Fewer than there are lines.
+    let mut left = discount - parts.iter().sum::<i64>();
     let mut largest: Vec<usize> = (0..totals.len()).collect();
     largest.sort_by_key(|&i| std::cmp::Reverse(totals[i]));
-    for &i in largest.iter().take(left as usize) {
-        parts[i] += 1;
+    while left > 0 {
+        let any_room = parts.iter().zip(rooms).any(|(p, r)| p < r);
+        for &i in &largest {
+            if left > 0 && (!any_room || parts[i] < rooms[i]) {
+                parts[i] += 1;
+                left -= 1;
+            }
+        }
     }
     parts
+}
+
+/// Each line's part of a saved sale's discount, as it was when it was sold.
+pub(crate) fn sale_shares(conn: &Connection, sale: &Sale) -> Result<Vec<i64>> {
+    let mut stmt = conn.prepare(
+        "SELECT sale_discount_share_cents FROM sale_items WHERE sale_id = ?1 ORDER BY id",
+    )?;
+    let saved: Option<Vec<i64>> = stmt
+        .query_map([sale.id], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    // A sale from before the parts were saved: shared without looking at the room, as it was then.
+    Ok(saved.unwrap_or_else(|| {
+        let totals: Vec<i64> = sale.items.iter().map(|i| i.line_total_cents).collect();
+        shares(sale.discount_cents, &totals, &vec![i64::MAX; totals.len()])
+    }))
 }
 
 /// Longest `request_id` accepted. A UUID is 36 characters.
@@ -323,7 +360,7 @@ pub(crate) fn insert(tx: &Connection, s: &NewSale) -> Result<i64> {
             discount_cents: *discount,
         })
         .collect();
-    let subtotal = check_money(&money, s.discount_cents)?;
+    let (subtotal, parts) = check_money(&money, s.discount_cents)?;
     check_second(
         s.payment_method,
         s.second_payment,
@@ -345,11 +382,12 @@ pub(crate) fn insert(tx: &Connection, s: &NewSale) -> Result<i64> {
         ],
     )?;
     let sale_id = tx.last_insert_rowid();
-    for (p, qty, price, discount) in &lines {
+    for ((p, qty, price, discount), part) in lines.iter().zip(&parts) {
         tx.execute(
-            "INSERT INTO sale_items (sale_id, product_id, title, qty, unit_price_cents, discount_cents, line_total_cents)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![sale_id, p.id, p.title, qty, price, discount, price * qty - discount],
+            "INSERT INTO sale_items (sale_id, product_id, title, qty, unit_price_cents, discount_cents, line_total_cents,
+                                     sale_discount_share_cents)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![sale_id, p.id, p.title, qty, price, discount, price * qty - discount, part],
         )?;
         tx.execute(
             "INSERT INTO stock_movements (product_id, qty_delta, reason, sale_id) VALUES (?1, ?2, 'sale', ?3)",
@@ -394,7 +432,7 @@ pub struct SentSale {
 /// Check a sale before the PC puts it in its queue, and again when the server gets it: the same checks on
 /// both sides, so a sale the PC queued is only refused for what the PC can't know (a product the server
 /// doesn't have). Returns the subtotal.
-pub fn check_sent(s: &SentSale) -> Result<i64> {
+pub fn check_sent(s: &SentSale) -> Result<(i64, Vec<i64>)> {
     if !is_uuid(s.request_id.trim()) {
         return Err(Error::Invalid(
             "El identificador de la venta no es válido".into(),
@@ -427,7 +465,7 @@ pub fn check_sent(s: &SentSale) -> Result<i64> {
             discount_cents: it.discount_cents,
         })
         .collect();
-    let subtotal = check_money(&money, s.discount_cents)?;
+    let (subtotal, parts) = check_money(&money, s.discount_cents)?;
     check_second(
         s.payment_method,
         s.second_payment,
@@ -436,7 +474,7 @@ pub fn check_sent(s: &SentSale) -> Result<i64> {
     if !is_datetime(&s.sold_at) || !is_datetime(&s.sent_at) {
         return Err(Error::Invalid("La hora de la venta no es válida".into()));
     }
-    Ok(subtotal)
+    Ok((subtotal, parts))
 }
 
 /// `YYYY-MM-DD HH:MM:SS`, a real date and time.
@@ -505,7 +543,7 @@ pub fn record_sent(conn: &Connection, s: SentSale) -> Result<Sale> {
         drop(tx);
         return get(conn, id);
     }
-    let subtotal = check_sent(&s)?;
+    let (subtotal, parts) = check_sent(&s)?;
     // The PC's clock may be off: move the sale by the difference between its clock and ours. Less than
     // a minute is the trip over the network, not the clock. It can never be later than now (rule 26).
     // A sale later than its sending means the PC's clock was moved back in between: it takes the sending
@@ -564,14 +602,15 @@ pub fn record_sent(conn: &Connection, s: SentSale) -> Result<Sale> {
             )?;
         }
     }
-    for it in &s.items {
+    for (it, part) in s.items.iter().zip(&parts) {
         let title = match it.title.trim() {
             "" => products::get(&tx, it.product_id)?.title,
             t => t.to_string(),
         };
         tx.execute(
-            "INSERT INTO sale_items (sale_id, product_id, title, qty, unit_price_cents, discount_cents, line_total_cents)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO sale_items (sale_id, product_id, title, qty, unit_price_cents, discount_cents, line_total_cents,
+                                     sale_discount_share_cents)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 sale_id,
                 it.product_id,
@@ -579,7 +618,8 @@ pub fn record_sent(conn: &Connection, s: SentSale) -> Result<Sale> {
                 it.qty,
                 it.unit_price_cents,
                 it.discount_cents,
-                it.unit_price_cents * it.qty - it.discount_cents
+                it.unit_price_cents * it.qty - it.discount_cents,
+                part
             ],
         )?;
         tx.execute(
@@ -716,7 +756,7 @@ pub fn create_late(conn: &Connection, s: LateSale) -> Result<Sale> {
             discount_cents: *discount,
         })
         .collect();
-    let subtotal = check_money(&money, s.discount_cents)?;
+    let (subtotal, parts) = check_money(&money, s.discount_cents)?;
     check_second(
         s.payment_method,
         s.second_payment,
@@ -759,11 +799,12 @@ pub fn create_late(conn: &Connection, s: LateSale) -> Result<Sale> {
             )?;
         }
     }
-    for (p, qty, price, discount) in &lines {
+    for ((p, qty, price, discount), part) in lines.iter().zip(&parts) {
         tx.execute(
-            "INSERT INTO sale_items (sale_id, product_id, title, qty, unit_price_cents, discount_cents, line_total_cents)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![sale_id, p.id, p.title, qty, price, discount, price * qty - discount],
+            "INSERT INTO sale_items (sale_id, product_id, title, qty, unit_price_cents, discount_cents, line_total_cents,
+                                     sale_discount_share_cents)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![sale_id, p.id, p.title, qty, price, discount, price * qty - discount, part],
         )?;
         tx.execute(
             "INSERT INTO stock_movements (product_id, qty_delta, reason, sale_id, created_at)
@@ -1309,12 +1350,45 @@ mod tests {
     #[test]
     fn the_sale_discount_is_shared_by_what_is_left_of_each_line() {
         // The owner's example: $ 6.000 and $ 10.000 left, $ 1.600 off.
-        assert_eq!(shares(160_000, &[600_000, 1_000_000]), [60_000, 100_000]);
+        assert_eq!(
+            shares(160_000, &[600_000, 1_000_000], &[600_000, 1_000_000]),
+            [60_000, 100_000]
+        );
         // Rounded down; the cents left over go to the largest lines.
-        assert_eq!(shares(100, &[333, 334, 333]), [33, 34, 33]);
-        assert_eq!(shares(5, &[10, 30, 20]), [0, 3, 2]);
-        assert_eq!(shares(0, &[0, 0]), [0, 0]);
-        assert_eq!(shares(i64::MAX, &[i64::MAX]), [i64::MAX]);
+        assert_eq!(
+            shares(100, &[333, 334, 333], &[333, 334, 333]),
+            [33, 34, 33]
+        );
+        assert_eq!(shares(5, &[10, 30, 20], &[10, 30, 20]), [0, 3, 2]);
+        // Only where there is room: the largest is full. With no room at all, they still add up.
+        assert_eq!(shares(5, &[10, 30, 20], &[10, 2, 20]), [1, 2, 2]);
+        assert_eq!(shares(399, &[1999, 1999], &[199, 199]), [200, 199]);
+        assert_eq!(shares(0, &[0, 0], &[0, 0]), [0, 0]);
+        assert_eq!(shares(i64::MAX, &[i64::MAX], &[i64::MAX]), [i64::MAX]);
+    }
+
+    #[test]
+    fn a_cent_left_over_goes_to_a_line_with_room() {
+        let conn = open_in_memory().unwrap();
+        let book = create_product(&conn, &comic("A", "1", 1999, 9)).unwrap().id;
+        let cup = merch(&conn, 1005);
+        // 10 % of 3004 is 300: 199 and 100, and one cent the book, the largest, can't take.
+        let sale = create(&conn, discounted(&[(book, 1, 0), (cup, 1, 0)], 300)).unwrap();
+        assert_eq!(sale.total_cents, 2704);
+        assert_eq!(sale_shares(&conn, &sale).unwrap(), [199, 101]);
+        // The parts stay as sold, whatever the product turns into.
+        conn.execute("UPDATE products SET kind = 'book' WHERE id = ?1", [cup])
+            .unwrap();
+        assert_eq!(sale_shares(&conn, &sale).unwrap(), [199, 101]);
+        // A sale from before the parts were saved keeps the old way.
+        conn.execute("UPDATE sale_items SET sale_discount_share_cents = NULL", [])
+            .unwrap();
+        assert_eq!(sale_shares(&conn, &sale).unwrap(), [200, 100]);
+        // Two books and no room: only without that cent.
+        let other = create_product(&conn, &comic("B", "1", 1999, 9)).unwrap().id;
+        let two = [(book, 1, 0), (other, 1, 0)];
+        assert!(create(&conn, discounted(&two, 399)).is_err());
+        create(&conn, discounted(&two, 398)).unwrap();
     }
 
     #[test]
