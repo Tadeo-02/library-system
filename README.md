@@ -21,6 +21,8 @@ Everything has a key, so the clerk rarely needs the mouse.
 | `F4`  | Ventas: the day's sales      |
 | `F5`  | Copias: backups              |
 | `F6`  | Historial: undo              |
+| `F7`  | Conexión: online mode        |
+| `F8`  | Reportes: sales by month     |
 | `F12` | Completar venta              |
 
 A barcode scanner works like a keyboard: on Vender, scan and the item goes in the cart.

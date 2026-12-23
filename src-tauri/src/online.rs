@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use crate::commands::Db;
 use crate::db::error::{Error, Result};
 use crate::db::mirror::{self, Page};
-use crate::db::{handle, outbox, sales};
+use crate::db::{handle, outbox, reports, sales};
 
 /// The app's version: the server must run the same one (`server/src/lib.rs`).
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -195,6 +195,13 @@ impl Online {
                     prepend(&mut value, outbox::pending_sales(&conn, day)?)?;
                 }
                 "recent_sales" => prepend(&mut value, outbox::pending_sales(&conn, None)?)?,
+                "sales_by_month" => {
+                    // `handle` already checked the arguments.
+                    let year = args["year"].as_i64().unwrap_or_default() as i32;
+                    let months = reports::sales_by_month_with_queue(&conn, year)?;
+                    value =
+                        serde_json::to_value(months).map_err(|e| Error::Invalid(e.to_string()))?;
+                }
                 _ => outbox::subtract_queued(&conn, &mut value)?,
             }
             return Ok(value);
@@ -850,6 +857,17 @@ mod against_a_server {
         assert_eq!(err.to_string(), outbox::SHORT_STOCK);
         online.call(&db, "create_sale", sale(R2, id, true)).unwrap();
         assert_eq!(online.status(&db).unwrap().pending, 2);
+        // The month counts the queue too (reports rule 5), and each sale once after it is sent.
+        let this_month = || {
+            let (year, month): (i32, usize) =
+                (today[..4].parse().unwrap(), today[5..7].parse().unwrap());
+            let months = online
+                .call(&db, "sales_by_month", json!({ "year": year }))
+                .unwrap();
+            let m = &months[month - 1];
+            (m["sales"].clone(), m["total_cents"].clone())
+        };
+        assert_eq!(this_month(), (json!(2), json!(3000)));
 
         // The sync sends both; the server adds the missing copy, and the copy catches up.
         online.sync_now(&db);
@@ -867,6 +885,7 @@ mod against_a_server {
                 .iter()
                 .all(|s| s["pending"] == false)
         );
+        assert_eq!(this_month(), (json!(2), json!(3000)));
         let auto: i64 = srv.db(|c| {
             c.query_row(
                 "SELECT count(*) FROM stock_movements WHERE reason = 'auto_adjustment'",

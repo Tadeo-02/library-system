@@ -10,6 +10,7 @@ pub mod mirror;
 pub mod outbox;
 pub mod prices;
 pub mod products;
+pub mod reports;
 pub mod returns;
 pub mod sales;
 pub mod stock;

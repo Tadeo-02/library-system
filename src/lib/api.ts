@@ -8,6 +8,16 @@ export type PriceBatchMode = PriceMode | 'import';
 /** `web`: a preorder paid on the website, sold at pickup (sales rules 24 and 25). Never a second method. */
 export type Payment = 'cash' | 'card' | 'transfer' | 'other' | 'web';
 
+/** The money of one month: the sum of its days in Ventas. `web_cents` is part of `total_cents`. */
+export interface MonthSales {
+	/** 1 to 12. */
+	month: number;
+	sales: number;
+	returned_cents: number;
+	web_cents: number;
+	total_cents: number;
+}
+
 export type Role = 'author' | 'writer' | 'artist' | 'colorist' | 'cover' | 'translator' | 'other';
 
 export interface Contributor {
@@ -485,6 +495,8 @@ export const api = {
 	createExchange: (exchange: NewExchange) => call<Sale>('create_exchange', { exchange }),
 	/** Returns made that day, whatever the day of their sale. */
 	returnsForDay: (day: string) => call<SaleReturn[]>('returns_for_day', { day }),
+	/** The 12 months of a year (docs/negocio/reports.md). */
+	salesByMonth: (year: number) => call<MonthSales[]>('sales_by_month', { year }),
 	recentSales: () => call<Sale[]>('recent_sales'),
 	priceHistory: () => call<PriceBatch[]>('price_history'),
 	previewPriceUndo: (id: number) => call<PriceUndoLine[]>('preview_price_undo', { id }),

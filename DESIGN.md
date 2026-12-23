@@ -241,7 +241,7 @@ Full-window desktop app, no page scroll on the shell: a 44px nav row and a `main
 - **Catalog and Bulk prices:** listing beside a 420px edit/change panel (Catalog panel 360px at 1180px and below), panel padding 16px / 18px.
 - **Sales:** single column with a 2px-framed summary strip whose total cell is pushed right.
 - **Stage:** three locked columns (150px meta, title, auto price; 120px meta at 1180px and below), min-height 92px.
-- **Rhythm:** tight. 6px gaps between controls and form rows, 8px cell padding, 10–12px between blocks, 16–20px page padding. One breakpoint: 1180px.
+- **Rhythm:** tight. 6px gaps between controls and form rows, 8px cell padding, 10–12px between blocks, 16–20px page padding. One breakpoint: 1180px, except the navigation bar (1500px and 1279px).
 - Forms are label/field grids (6em or 8em label column).
 
 ## Elevation & Depth
@@ -289,7 +289,7 @@ Square everywhere: `border-radius: 0` is enforced globally on every element, inc
 
 **Kind Tag.** Inline caps 12px, min-width 44px, no frame or fill: `book` in ink, `comic` in cyan, `other` in muted.
 
-**Navigation.** 44px ink bar: brand caps 18px, then tabs (16px caps, 0 18px padding, 1px #3d3d3d separators, each with its F-key chip), date at the right in 13px system #c4c4c4. Hover #2b2b2b; active tab is a solid yellow block with ink text; tab focus ring is yellow, inset 4px.
+**Navigation.** 44px ink bar: brand caps 18px, then tabs (16px caps, 0 18px padding, 1px #3d3d3d separators, each with its F-key chip), date at the right in 13px system #c4c4c4. Eight tabs have to fit from 1024px: at 1500px and below the padding is 10px; at 1279px and below tabs are 14px with 5px padding, the brand 15px, and the date is hidden. Hover #2b2b2b; active tab is a solid yellow block with ink text; tab focus ring is yellow, inset 4px.
 
 **Segmented Control (payment).** Three segments, two on top and one across the whole row, inside one 1px ink frame with ink inner rules; 15px caps centered; hover gray; selected segment ink fill with yellow text; focus draws a 3px cyan inset outline.
 

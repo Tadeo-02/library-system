@@ -46,6 +46,12 @@ Cómo se usa la app en el día a día. Para instalarla: [instalar-windows.md](in
   producto vuelve al stock y la plata devuelta no cambia.
 - Si de varias unidades iguales solo alguna está dañada, hacer dos devoluciones.
 
+## Ver las ventas por mes
+
+- En **Reportes** (`F8`) está lo vendido cada mes del año. Con las flechas se cambia de año.
+- El total ya tiene restadas las devoluciones: cada una resta en el mes en que se hizo.
+- Un mes pasado puede cambiar si se anula una venta de ese mes o se carga una feria vieja.
+
 ## Desactivar un producto
 
 - En **Catálogo**, abrir el producto y tocar **Desactivar**. No se borra nada: deja de aparecer en Vender, en la
