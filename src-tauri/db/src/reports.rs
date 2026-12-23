@@ -82,6 +82,7 @@ pub fn sales_by_month_with_queue(conn: &Connection, year: i32) -> Result<Vec<Mon
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::exchanges::{self, NewExchange, NewExchangeItem};
     use crate::open_in_memory;
     use crate::products::{create as create_product, tests::comic};
     use crate::returns::{self, NewReturn, NewReturnItem};
@@ -208,6 +209,51 @@ mod tests {
             total_cents: 3000,
         };
         assert_eq!(month(&conn, 2026, 10), oct);
+    }
+
+    #[test]
+    fn an_exchange_counts_on_its_own_day_and_adds_one_sale() {
+        let conn = open_in_memory().unwrap();
+        let old = sell(&conn, 1, Payment::Cash, "2020-10-10 12:00:00");
+        let taken = create_product(&conn, &comic("Akira", "3", 1500, 5)).unwrap();
+        // Made now: $ 10 come back, $ 15 are taken, the customer pays $ 5.
+        let new = exchanges::create(
+            &conn,
+            &NewExchange {
+                new_return: NewReturn {
+                    sale_id: old.id,
+                    items: vec![NewReturnItem {
+                        item_id: old.items[0].id,
+                        qty: 1,
+                        damaged: false,
+                    }],
+                    payment_method: Payment::Cash,
+                },
+                items: vec![NewExchangeItem {
+                    product_id: taken.id,
+                    qty: 1,
+                }],
+                payment_method: Some(Payment::Cash),
+                difference_cents: 500,
+                request_id: "3f2b8c1e-5d4a-4c6b-9e7f-0a1b2c3d4e5f".into(),
+            },
+        )
+        .unwrap();
+        let at: String = conn
+            .query_row("SELECT datetime(?1, 'localtime')", [&new.sold_at], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let (year, m): (i32, u32) = (at[..4].parse().unwrap(), at[5..7].parse().unwrap());
+        let expected = Month {
+            month: m,
+            sales: 1,
+            returned_cents: 1000,
+            web_cents: 0,
+            total_cents: 500,
+        };
+        assert_eq!(month(&conn, year, m as usize), expected);
+        assert_eq!(month(&conn, 2020, 10).total_cents, 1000);
     }
 
     #[test]

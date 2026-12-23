@@ -1,24 +1,25 @@
 <script lang="ts">
 	import { api, today, type MonthSales } from '#lib/api.ts';
 	import { formatCents } from '#lib/money.ts';
+	import { session } from '#lib/session.svelte.ts';
 	import { monthKey, monthName, monthsToShow, yearTotals } from '#lib/reports.ts';
 
-	const now = today();
-	const thisYear = Number(now.slice(0, 4));
-	let year = $state(thisYear);
+	let day = $state(today());
+	const thisYear = $derived(Number(day.slice(0, 4)));
+	let year = $state(Number(today().slice(0, 4)));
 	/** The months on screen, and the year they are from. */
 	let report = $state<{ year: number; months: MonthSales[] } | null>(null);
 	let error = $state('');
 
-	const months = $derived(report ? monthsToShow(report.months, report.year, now) : []);
+	const months = $derived(report ? monthsToShow(report.months, report.year, day) : []);
 	const totals = $derived(yearTotals(months));
 
 	async function load(wanted: number) {
 		try {
-			const months = await api.salesByMonth(wanted);
+			const loaded = await api.salesByMonth(wanted);
 			// The year may have changed again while this one loaded.
 			if (wanted !== year) return;
-			report = { year: wanted, months };
+			report = { year: wanted, months: loaded };
 			error = '';
 		} catch (e) {
 			if (wanted !== year) return;
@@ -28,6 +29,9 @@
 	}
 
 	$effect(() => {
+		// The lock screen only hides this page: opening the session again may be on another day.
+		if (session.locked) return;
+		day = today();
 		load(year);
 	});
 
@@ -64,7 +68,7 @@
 					<tr>
 						<td>
 							{monthName(m.month)}
-							{#if monthKey(report.year, m.month) === now.slice(0, 7)}
+							{#if monthKey(report.year, m.month) === day.slice(0, 7)}
 								<span class="muted">· en curso</span>
 							{/if}
 						</td>

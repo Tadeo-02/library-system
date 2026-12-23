@@ -26,7 +26,7 @@ Built first for one known client shop, not as a general product. It may be gener
 
 - Shop counter, low-end PC, ordinary monitor, often with no time to read.
 - The barcode scanner works as keyboard input. On the Sale screen, scanning adds the item to the cart.
-- Keyboard-first navigation: `F1` Vender, `F2` Catálogo, `F3` Precios, `F4` Ventas, `F5` Copias, `F6` Historial, `F8` Reportes, `F12` Completar venta.
+- Keyboard-first navigation: `F1` Vender, `F2` Catálogo, `F3` Precios, `F4` Ventas, `F5` Copias, `F6` Historial, `F7` Conexión, `F8` Reportes, `F12` Completar venta.
 - Payment methods are recorded per sale, two at most. A discount can be applied per product and per sale; books and comics get 10 % off at most.
 - Planned (the "Grow" list in Trailhead): more reports (best sellers, free date range), suppliers and purchase orders, receipts.
 

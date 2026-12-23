@@ -27,10 +27,14 @@ export function monthKey(year: number, month: number): string {
 	return `${year}-${String(month).padStart(2, '0')}`;
 }
 
-/** Months still to come are left out, unless they have sales or returns (the PC's clock is behind). */
+/** Months still to come are left out, unless they have sales or money (the PC's clock is behind). */
 export function monthsToShow(months: MonthSales[], year: number, today: string): MonthSales[] {
 	return months.filter(
-		(m) => monthKey(year, m.month) <= today.slice(0, 7) || m.sales > 0 || m.returned_cents > 0
+		(m) =>
+			monthKey(year, m.month) <= today.slice(0, 7) ||
+			m.sales > 0 ||
+			m.returned_cents > 0 ||
+			m.total_cents !== 0
 	);
 }
 
