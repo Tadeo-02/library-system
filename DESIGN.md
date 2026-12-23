@@ -291,7 +291,7 @@ Square everywhere: `border-radius: 0` is enforced globally on every element, inc
 
 **Navigation.** 44px ink bar: brand caps 18px, then tabs (16px caps, 0 18px padding, 1px #3d3d3d separators, each with its F-key chip), date at the right in 13px system #c4c4c4. Hover #2b2b2b; active tab is a solid yellow block with ink text; tab focus ring is yellow, inset 4px.
 
-**Segmented Control (payment).** 2x2 grid inside one 1px ink frame with ink inner rules; 15px caps centered; hover gray; selected segment ink fill with yellow text; focus draws a 3px cyan inset outline.
+**Segmented Control (payment).** Three segments, two on top and one across the whole row, inside one 1px ink frame with ink inner rules; 15px caps centered; hover gray; selected segment ink fill with yellow text; focus draws a 3px cyan inset outline.
 
 **Total Slab (signature).** Ink block pinned to the rail bottom: yellow label, 64px yellow right-aligned numerals, then a full-width yellow charge button (22px, 12px 16px, yellow frame, F12 chip with 2px frame). Disabled charge goes dark gray (#2e2e2e fill, #555 frame, #9a9a9a text) so it stays readable on the slab.
 

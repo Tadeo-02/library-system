@@ -52,9 +52,10 @@
 		.then((s) => (online = s.online))
 		.catch(() => {});
 
-	// `web` is only for a preorder picked up, never picked by hand (sales rule 25).
+	// `web` is only for a preorder picked up, never picked by hand (sales rule 25), and `other` only stays on old
+	// sales (rule 28).
 	const methods = (Object.entries(paymentLabels) as [Payment, string][]).filter(
-		([m]) => m !== 'web'
+		([m]) => m !== 'web' && m !== 'other'
 	);
 
 	// A fair sale, loaded later from its sheet (sales rules 17 to 21): it counts on the fair's day and takes
@@ -744,6 +745,10 @@
 	}
 	.methods label:nth-child(-n + 2) {
 		border-top: 0;
+	}
+	/* An odd one at the end takes the whole row. */
+	.methods label:nth-child(odd):last-child {
+		grid-column: 1 / -1;
 	}
 	.methods label:hover {
 		background: var(--hover);

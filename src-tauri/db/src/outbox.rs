@@ -40,6 +40,7 @@ pub fn queue_sale(conn: &Connection, s: NewSale, allow_short: bool) -> Result<Sa
     }
     let tx = conn.unchecked_transaction()?;
     let now: String = tx.query_row("SELECT datetime('now')", [], |r| r.get(0))?;
+    sales::check_methods(s.payment_method, s.second_payment)?;
     // A preorder picked up takes the price of its payment day from the copy (sales rule 25).
     let paid = sales::paid_day(&tx, &s)?;
     let mut items = Vec::with_capacity(s.items.len());
@@ -458,6 +459,16 @@ mod tests {
         assert_eq!((s.items[0].discount_cents, s.total_cents), (150, 1350));
         let (_, queued) = next_pending(&conn).unwrap().unwrap();
         assert_eq!(sales::record_sent(&conn, queued).unwrap().total_cents, 1350);
+    }
+
+    #[test]
+    fn a_sale_paid_with_other_never_enters_the_queue() {
+        let conn = open_in_memory().unwrap();
+        let a = create(&conn, &comic("Saga", "1", 1500, 2)).unwrap();
+        let mut s = sale(R1, &[(a.id, 1)]);
+        s.payment_method = Payment::Other;
+        assert!(queue_sale(&conn, s, false).is_err());
+        assert_eq!(outbox_rows(&conn), 0);
     }
 
     #[test]

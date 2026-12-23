@@ -20,10 +20,9 @@ Questions 4–17 (Windows version, invoicing, merch). That file stays until they
   Ideas, depending on the answer: a `%` box only, a `%` / `$` switch next to the box, or buttons with the usual
   percentages.
 
-- **Is the payment method "Otro" needed?** The owner would remove it (2026-12-17): it doesn't say how the sale was
-  paid. To ask the shop: do they take anything besides cash, card and transfer (Mercado Pago with QR, a gift
-  voucher, a credit note)? If not, it leaves the screen and stays in the database for old sales. If so, a button
-  with that name replaces it.
+- **Payment method "Otro": to confirm with the shop.** It was removed on an assumption (sales rule 28; owner,
+  2026-12-23). To ask: do they take anything besides cash, card and transfer (Mercado Pago with QR, a gift voucher,
+  a credit note)? If so, a button with that name is added.
 
 - **Discontinued** (was catalog rule 15): a mark apart from `active` for a product that can't be ordered again
   but still sells while it has stock. On hold (owner, 2026-12-18): the app has no restock list, so the mark would

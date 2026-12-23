@@ -29,7 +29,7 @@
 10. **Two payment methods in one sale, at most.** They are two different methods, each pays a part, and the two parts
     add up to the total exactly: the clerk types the digital part (card or transfer) and the app works out the
     rest. Change, if any, is given only in cash and is not part of the split. (Owner, 2026-12-16.) Any two methods
-    can be mixed. With cash and `other`, the clerk types the `other` part. (Owner, 2026-12-17.) The second method
+    can be mixed. (Owner, 2026-12-17.) The second method
     and its amount are `sales.second_payment_method` and `second_payment_cents`; `payment_method` paid the rest. On
     the screen Vender it is the button "Dividir pago".
 11. There are no surcharges (no extra for card, no cash discount built in).
@@ -49,8 +49,8 @@
     used two methods, all of it goes back by one of them, picked at the time of the return. The app only records
     the method; it doesn't check it against cash in the drawer. (Owner, 2026-12-16.)
 
-Methods today: `cash` Efectivo, `card` Tarjeta, `transfer` Transferencia, `other` Otro, and `web` "Web (ya
-pagado)", only for preorders paid on the website (rule 25).
+Methods today: `cash` Efectivo, `card` Tarjeta, `transfer` Transferencia, and `web` "Web (ya pagado)", only for
+preorders paid on the website (rule 25). `other` Otro stays only on old sales (rule 28).
 
 ## Online mode (built; on once there is a server: PR 5)
 
@@ -150,5 +150,13 @@ Decision: [0009](../decisiones/0009-online-database-offline-sales.md).
     its queue. Someone fixes it by hand and sends it again. It is never deleted. (Owner, 2026-12-16.) Until it
     reaches the server, it still counts against the stock the PC shows, like any sale in the queue (rule 14):
     the item left the shop.
+
+## Payment method "Otro" (built)
+
+**Assumption**, to confirm with the shop: they take only cash, card and transfer. (Owner, 2026-12-23.)
+
+28. A new sale can't be paid with `other` ("Otro"): it doesn't say how the sale was paid. Sales that have it keep it,
+    and their money goes back by it (rule 13). A sale already waiting in a PC's queue with it still goes through:
+    it happened (rule 16).
 
 See [open-questions.md](open-questions.md) for what is still unknown.
