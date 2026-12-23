@@ -1,0 +1,116 @@
+<script lang="ts">
+	import { api, today, type MonthSales } from '#lib/api.ts';
+	import { formatCents } from '#lib/money.ts';
+	import { monthKey, monthName, monthsToShow, yearTotals } from '#lib/reports.ts';
+
+	const now = today();
+	const thisYear = Number(now.slice(0, 4));
+	let year = $state(thisYear);
+	/** The months on screen, and the year they are from. */
+	let report = $state<{ year: number; months: MonthSales[] } | null>(null);
+	let error = $state('');
+
+	const months = $derived(report ? monthsToShow(report.months, report.year, now) : []);
+	const totals = $derived(yearTotals(months));
+
+	async function load(wanted: number) {
+		try {
+			const months = await api.salesByMonth(wanted);
+			// The year may have changed again while this one loaded.
+			if (wanted !== year) return;
+			report = { year: wanted, months };
+			error = '';
+		} catch (e) {
+			if (wanted !== year) return;
+			report = null;
+			error = String(e);
+		}
+	}
+
+	$effect(() => {
+		load(year);
+	});
+
+	const minus = (cents: number) => (cents ? `−${formatCents(cents)}` : formatCents(0));
+</script>
+
+<div class="page">
+	<h1>Reportes</h1>
+	{#if error}<p class="error" role="alert">{error}</p>{/if}
+	<div class="row year">
+		<span class="label">Ventas por mes</span>
+		<button class="secondary" aria-label="Año anterior" onclick={() => (year -= 1)}>‹</button>
+		<strong aria-live="polite">{year}</strong>
+		<button
+			class="secondary"
+			aria-label="Año siguiente"
+			disabled={year >= thisYear}
+			onclick={() => (year += 1)}
+		>
+			›
+		</button>
+	</div>
+
+	{#if report}
+		<table>
+			<thead>
+				<tr>
+					<th>Mes</th><th class="num">Ventas</th><th class="num">Devoluciones</th>
+					<th class="num">Web (ya pagado)</th><th class="num">Total</th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each months as m (m.month)}
+					<tr>
+						<td>
+							{monthName(m.month)}
+							{#if monthKey(report.year, m.month) === now.slice(0, 7)}
+								<span class="muted">· en curso</span>
+							{/if}
+						</td>
+						<td class="num">{m.sales.toLocaleString('es-AR')}</td>
+						<td class="num">{minus(m.returned_cents)}</td>
+						<td class="num">{formatCents(m.web_cents)}</td>
+						<td class="num">{formatCents(m.total_cents)}</td>
+					</tr>
+				{/each}
+			</tbody>
+			<tfoot>
+				<tr>
+					<td>Total {report.year}</td>
+					<td class="num">{totals.sales.toLocaleString('es-AR')}</td>
+					<td class="num">{minus(totals.returned_cents)}</td>
+					<td class="num">{formatCents(totals.web_cents)}</td>
+					<td class="num">{formatCents(totals.total_cents)}</td>
+				</tr>
+			</tfoot>
+		</table>
+		<p class="muted">
+			El total ya tiene restadas las devoluciones e incluye lo pagado en la web. Un mes pasado puede
+			cambiar si se anula una venta o se carga una feria de ese mes.
+		</p>
+	{/if}
+</div>
+
+<style>
+	.page {
+		padding: 16px 20px;
+	}
+	.year {
+		margin-bottom: 14px;
+	}
+	.year .label {
+		margin-right: 8px;
+	}
+	.year strong {
+		font-family: var(--display);
+		font-size: 22px;
+		min-width: 3em;
+		text-align: center;
+	}
+	tfoot td {
+		border-top: 2px solid var(--ink);
+		border-bottom: 0;
+		font-weight: 700;
+	}
+</style>

@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use crate as db;
 use crate::error::{Error, Result};
-use crate::{exchanges, prices, products, returns, sales, stock, tags};
+use crate::{exchanges, prices, products, reports, returns, sales, stock, tags};
 
 /// Rows a list shows at most. More would be slow to draw on low-end PCs.
 const LIST_LIMIT: u32 = 200;
@@ -35,6 +35,7 @@ pub const READS: &[&str] = &[
     "recent_sales",
     "preview_return",
     "returns_for_day",
+    "sales_by_month",
     "price_history",
     "preview_price_undo",
     "stock_history",
@@ -174,6 +175,10 @@ pub fn handle(conn: &Connection, name: &str, args: Value) -> Result<Value> {
         "returns_for_day" => {
             let a: Day = parse(name, args)?;
             to_json(returns::list_for_day(conn, &a.day)?)
+        }
+        "sales_by_month" => {
+            let a: Year = parse(name, args)?;
+            to_json(reports::sales_by_month(conn, a.year)?)
         }
         "recent_sales" => to_json(sales::recent(conn, HISTORY_LIMIT)?),
         "price_history" => to_json(prices::history(conn, HISTORY_LIMIT)?),
@@ -337,6 +342,11 @@ struct Day {
 }
 
 #[derive(Deserialize)]
+struct Year {
+    year: i32,
+}
+
+#[derive(Deserialize)]
 struct UndoPrice {
     id: i64,
     overwrite: bool,
@@ -422,7 +432,7 @@ mod tests {
         };
         let before = version();
         let args = json!({
-            "query": "saga", "code": "1", "id": id, "product_id": id, "day": "2026-12-16",
+            "query": "saga", "code": "1", "id": id, "product_id": id, "day": "2026-12-16", "year": 2026,
             "change": { "mode": "percent", "value": 1000, "product_ids": [id], "note": null },
             "new_return": {
                 "sale_id": sale["id"], "payment_method": "cash",

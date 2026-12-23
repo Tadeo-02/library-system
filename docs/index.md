@@ -18,6 +18,7 @@ code must work.
 | [negocio/stock.md](negocio/stock.md)                   | touch stock, stock movements or preorders              |
 | [negocio/prices.md](negocio/prices.md)                 | touch prices, bulk changes or rounding                 |
 | [negocio/catalog.md](negocio/catalog.md)               | touch products, codes, tags, merch or the product form |
+| [negocio/reports.md](negocio/reports.md)               | touch the screen Reportes or any sales report          |
 | [negocio/access.md](negocio/access.md)                 | touch the app lock, its password or recovery code      |
 | [negocio/open-questions.md](negocio/open-questions.md) | are about to decide something the shop hasn't answered |
 | [decisiones/](decisiones/)                             | want to change something big: check why it is that way |

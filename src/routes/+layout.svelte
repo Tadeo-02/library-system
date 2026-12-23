@@ -86,7 +86,8 @@
 		{ path: '/sales', label: 'Ventas', key: 'F4' },
 		{ path: '/backups', label: 'Copias', key: 'F5' },
 		{ path: '/history', label: 'Historial', key: 'F6' },
-		{ path: '/connection', label: 'Conexión', key: 'F7' }
+		{ path: '/connection', label: 'Conexión', key: 'F7' },
+		{ path: '/reports', label: 'Reportes', key: 'F8' }
 	] as const;
 
 	function onkeydown(e: KeyboardEvent) {
@@ -214,6 +215,33 @@
 	}
 	.close:hover {
 		background: #2b2b2b;
+	}
+	nav > * {
+		white-space: nowrap;
+	}
+	/* Eight tabs have to fit from 1024 px, the smallest window. */
+	@media (max-width: 1500px) {
+		nav strong,
+		nav a,
+		.today,
+		.close {
+			padding: 0 10px;
+		}
+	}
+	@media (max-width: 1279px) {
+		nav strong {
+			font-size: 15px;
+		}
+		nav a {
+			font-size: 14px;
+			padding: 0 5px;
+		}
+		.today {
+			display: none;
+		}
+		.close {
+			margin-left: auto;
+		}
 	}
 	.app[hidden] {
 		display: none;
