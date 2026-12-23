@@ -48,5 +48,5 @@ Cómo se usa la app en el día a día. Para instalarla: [instalar-windows.md](in
   producto. Se puede destildar alguno.
 - Arriba dice qué columnas usó. Si eligió mal, **Cambiar columnas**, elegir las correctas y **Ver cambios**.
 - **Aplicar** cambia todos juntos. Si fue un error, se deshace en **Historial** (`F6`).
-- Abajo queda la lista **Para cargar a mano**: lo que no está en el catálogo o no se pudo leer. Cargarlo desde
-  **Catálogo**.
+- Abajo queda la lista **Para cargar a mano**: lo que no está en el catálogo, no se pudo leer o viene con
+  precio $ 0 (el producto conserva el que tenía). Cargarlo desde **Catálogo**.

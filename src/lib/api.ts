@@ -268,6 +268,8 @@ export interface ImportPreview {
 	rounded: number[];
 	/** Rows sent that give a product two different prices. */
 	repeated: number[];
+	/** Rows sent with a price of $ 0. */
+	zero: number[];
 }
 
 /** One bulk price change. */

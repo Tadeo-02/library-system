@@ -196,6 +196,8 @@ pub struct ImportPreview {
     pub rounded: Vec<usize>,
     /// Rows that give one product two different prices: not used.
     pub repeated: Vec<usize>,
+    /// Rows with a price of $ 0, e.g. a title out of stock: not used.
+    pub zero: Vec<usize>,
 }
 
 /// Match each row of a publisher's list with the products that have its code as ISBN or barcode. Saves nothing.
@@ -237,6 +239,9 @@ pub fn preview_import(conn: &Connection, rows: &[ListRow]) -> Result<ImportPrevi
             out.missing.push(row);
             continue;
         }
+        if r.price_cents == 0 {
+            out.zero.push(row);
+        }
         let shared = found.len() > 1;
         for (id, title, kind, old) in found {
             if let Some(&(first, price)) = taken.get(&id) {
@@ -247,6 +252,10 @@ pub fn preview_import(conn: &Connection, rows: &[ListRow]) -> Result<ImportPrevi
                 continue;
             }
             taken.insert(id, (row, r.price_cents));
+            // The product keeps its price. It counts above, so $ 0 and another price are two prices.
+            if r.price_cents == 0 {
+                continue;
+            }
             let kind = match kind.as_str() {
                 "other" => Kind::Other,
                 "comic" => Kind::Comic,
@@ -272,6 +281,9 @@ pub fn preview_import(conn: &Connection, rows: &[ListRow]) -> Result<ImportPrevi
     }
     out.repeated.sort_unstable();
     out.repeated.dedup();
+    // Each row is listed once.
+    let repeated = &out.repeated;
+    out.zero.retain(|row| !repeated.contains(row));
     // Only the product given two prices stays out: other products those rows matched still change.
     out.lines.retain(|l| !bad.contains(&l.product_id));
     unchanged_ids.retain(|id| !bad.contains(id));
@@ -313,6 +325,12 @@ pub fn apply_import(
         if p.price_cents < 0 {
             return Err(Error::Invalid(format!(
                 "\"{}\": el precio no puede ser negativo",
+                product.title
+            )));
+        }
+        if p.price_cents == 0 {
+            return Err(Error::Invalid(format!(
+                "\"{}\": la lista trae precio $ 0. Cargar el precio a mano",
                 product.title
             )));
         }
@@ -561,6 +579,43 @@ mod tests {
         let ids: Vec<_> = preview.lines.iter().map(|l| l.product_id).collect();
         assert_eq!(ids, [akira]);
         assert!(preview_import(&conn, &[]).is_err());
+    }
+
+    #[test]
+    fn a_price_of_zero_in_the_list_is_left_to_load_by_hand() {
+        let conn = open_in_memory().unwrap();
+        let saga = with_code(&conn, "Saga", "9789877245585", 1_000_000);
+        let akira = with_code(&conn, "Akira", "9788410007017", 2_000_000);
+        with_code(&conn, "Batman", "9789871234567", 500_000);
+        let preview = preview_import(
+            &conn,
+            &[
+                row("9789877245585", 0),
+                row("9788410007017", 2_100_000),
+                row("9789877245585", 0), // every such row is listed
+                row("9789999999999", 0), // not in the catalog: that is the reason shown
+                row("9789871234567", 0), // $ 0 and another price are two prices
+                row("9789871234567", 600_000),
+            ],
+        )
+        .unwrap();
+        assert_eq!(preview.zero, [0, 2]);
+        assert_eq!(preview.missing, [3]);
+        assert_eq!(preview.repeated, [4, 5]);
+        assert_eq!(preview.unchanged, 0);
+        let ids: Vec<_> = preview.lines.iter().map(|l| l.product_id).collect();
+        assert_eq!(ids, [akira]);
+
+        // Applying one is refused too, and nothing changes.
+        let to = |product_id, price_cents| ImportPrice {
+            product_id,
+            price_cents,
+        };
+        let error = apply_import(&conn, &[to(akira, 2_100_000), to(saga, 0)], None)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("$ 0"), "{error}");
+        assert_eq!(get(&conn, akira).unwrap().price_cents, 2_000_000);
     }
 
     #[test]

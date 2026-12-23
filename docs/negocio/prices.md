@@ -92,7 +92,8 @@ format below is assumed, so the app finds the columns and the clerk can correct 
     2026-12-19.)
 21. Rows that aren't in the catalog, or whose price can't be read, are listed apart with their code, title and
     price, to load by hand. They don't stop the rest. A row that gives one product two different prices is
-    listed there too, and that product doesn't change. (Owner, 2026-12-19.)
+    listed there too, and that product doesn't change. (Owner, 2026-12-19.) So is a row with a price of $0, e.g. a
+    title out of stock: the product keeps its price. (Owner, 2026-12-23.)
 22. If a code belongs to several products (variant covers), all of them take the new price. The preview shows
     them, and each one can be unticked. (Owner, 2026-12-19.)
 
