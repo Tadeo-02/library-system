@@ -83,6 +83,14 @@ pub fn handle(conn: &Connection, name: &str, args: Value) -> Result<Value> {
             let a: NewTag = parse(name, args)?;
             to_json(tags::ensure(conn, &a.group, &a.name)?)
         }
+        "rename_category" => {
+            let a: RenameCategory = parse(name, args)?;
+            to_json(tags::rename_category(conn, a.id, &a.name)?)
+        }
+        "set_category_active" => {
+            let a: SetCategoryActive = parse(name, args)?;
+            to_json(tags::set_category_active(conn, a.id, a.active)?)
+        }
         "create_product" => {
             let a: CreateProduct = parse(name, args)?;
             to_json(products::create(conn, &a.product)?)
@@ -228,6 +236,18 @@ struct ProductId {
 struct NewTag {
     group: String,
     name: String,
+}
+
+#[derive(Deserialize)]
+struct RenameCategory {
+    id: i64,
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct SetCategoryActive {
+    id: i64,
+    active: bool,
 }
 
 #[derive(Deserialize)]

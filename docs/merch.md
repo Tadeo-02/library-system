@@ -8,6 +8,7 @@ mismo stock, copias e historial que el resto.
 ## Qué ya funciona
 
 - Clase **Merch**, con **Categoría** obligatoria (la lista se puede ampliar), **Marca** y **Personaje** (HU-33).
+- **Categorías:** en Catálogo se agregan, se renombran y se dan de baja. No se borran (catálogo reglas 15 y 23 a 26).
 - Ficha corta: título, precio, stock, código interno, variante y etiquetas.
 - **Código interno** para todo producto: un número corto que la app asigna sola al cargarlo, o el que ya tenía en
   el sistema viejo (HU-35). Se escribe a mano para buscar y cobrar. El merch no tiene ISBN ni código de barras.

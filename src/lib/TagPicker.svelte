@@ -1,13 +1,16 @@
 <script lang="ts">
 	import { api, type TagGroup } from './api.ts';
+	import { tagsToOffer } from './product.ts';
 
 	interface Props {
 		groups: TagGroup[];
 		picked: number[];
+		/** The tags the product was saved with. */
+		saved: number[];
 		/** A new tag was saved: reload the groups. */
 		oncreate: () => Promise<void>;
 	}
-	let { groups, picked = $bindable(), oncreate }: Props = $props();
+	let { groups, picked = $bindable(), saved, oncreate }: Props = $props();
 
 	const NEW = 'new';
 	let adding = $state<string | null>(null);
@@ -73,7 +76,7 @@
 			{:else}
 				<select aria-label="Agregar etiqueta de {g.name}" onchange={(e) => choose(g.key, e)}>
 					<option value="">Agregar…</option>
-					{#each g.tags.filter((t) => !picked.includes(t.id)) as t (t.id)}
+					{#each tagsToOffer(g.tags, picked, saved) as t (t.id)}
 						<option value={t.id}>{t.name}</option>
 					{/each}
 					<option value={NEW}>Etiqueta nueva…</option>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { SvelteSet } from 'svelte/reactivity';
 	import {
@@ -10,6 +11,7 @@
 	} from '#lib/api.ts';
 	import { count } from '#lib/labels.ts';
 	import { formatCents, parseCents, parsePercentBp, parseSignedCents } from '#lib/money.ts';
+	import { handOver } from '#lib/price-list-file.ts';
 	import { noFilters, seriesLabel, toFilter } from '#lib/product.ts';
 	import ProductFilters from '#lib/ProductFilters.svelte';
 	import ProductName from '#lib/ProductName.svelte';
@@ -30,6 +32,25 @@
 	let preview = $state<PreviewLine[]>([]);
 	let error = $state('');
 	let notice = $state('');
+
+	// While the file dialog is open.
+	let opening = $state(false);
+
+	/** Open a publisher's list right here; closing the dialog stays on this screen (rule 16). */
+	async function importList() {
+		error = notice = '';
+		opening = true;
+		try {
+			const file = await api.openPriceList();
+			if (!file) return;
+			handOver(file);
+			await goto(resolve('/prices/import'));
+		} catch (e) {
+			error = String(e);
+		} finally {
+			opening = false;
+		}
+	}
 
 	let latest = 0;
 	async function load() {
@@ -132,7 +153,9 @@
 	<section class="list">
 		<div class="title">
 			<h1>Cambiar precios</h1>
-			<a class="import" href={resolve('/prices/import')}>Importar lista de una editorial</a>
+			<button class="secondary" disabled={opening} onclick={importList}>
+				Importar lista de una editorial
+			</button>
 		</div>
 		<p class="muted intro">
 			Elegir productos (por ejemplo, todos los que tienen el mismo precio, o una línea entera) y
@@ -255,7 +278,7 @@
 <style>
 	.title {
 		display: flex;
-		align-items: baseline;
+		align-items: flex-start;
 		justify-content: space-between;
 		gap: 12px;
 	}

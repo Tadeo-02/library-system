@@ -16,6 +16,13 @@ Cómo se usa la app en el día a día. Para instalarla: [instalar-windows.md](in
 - **Talles y colores:** cada talle es un artículo propio, con su código. En **Catálogo**, abrir el artículo y usar
   **Agregar talles** (por ejemplo `M, L, XL`). Cada talle nuevo lleva su propia etiqueta.
 
+## Categorías del merch
+
+- En **Catálogo**, el botón **Categorías** muestra la lista para agregar, renombrar o dar de baja.
+- **Renombrar** cambia el nombre en todos los productos de esa categoría.
+- **Dar de baja** no borra nada: la categoría no se puede elegir para productos nuevos, y los que ya la tienen se
+  siguen vendiendo igual. **Activar** la vuelve a dejar como antes.
+
 ## Costo y recargo
 
 - En la ficha de cada producto se puede escribir su **costo**. Al lado, la app muestra el **recargo**: cuánto
@@ -27,8 +34,9 @@ Cómo se usa la app en el día a día. Para instalarla: [instalar-windows.md](in
 ## Importar la lista de precios de una editorial
 
 - En **Precios** (`F3`), tocar **Importar lista de una editorial** y elegir el Excel o CSV que mandó la editorial.
-- La app busca sola las columnas del código (ISBN) y del precio nuevo. Revisarlas: si eligió mal, cambiarlas.
-- **Ver cambios** muestra el precio actual y el nuevo de cada producto. Se puede destildar alguno.
+- La app busca sola las columnas del código (ISBN) y del precio nuevo, y muestra el precio actual y el nuevo de cada
+  producto. Se puede destildar alguno.
+- Arriba dice qué columnas usó. Si eligió mal, **Cambiar columnas**, elegir las correctas y **Ver cambios**.
 - **Aplicar** cambia todos juntos. Si fue un error, se deshace en **Historial** (`F6`).
 - Abajo queda la lista **Para cargar a mano**: lo que no está en el catálogo o no se pudo leer. Cargarlo desde
   **Catálogo**.

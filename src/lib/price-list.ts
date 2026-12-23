@@ -5,7 +5,8 @@ import { parseCents } from './money.ts';
  * columns and turns each row into a code and a new price. The database matches them with the products.
  */
 
-/** Where the list's data is: the header row and the columns, counted from 0. `title` may be missing. */
+/** Where the list's data is: the header row and the columns, counted from 0. `title` may be missing. A list without
+ * a header has `header` -1. */
 export interface Columns {
 	header: number;
 	code: number;
@@ -50,6 +51,24 @@ export function findColumns(rows: string[][]): Columns | null {
 		return { header: r, code, price, title: title < 0 ? null : title };
 	}
 	return null;
+}
+
+/** One word with a digit ("A12", "9.78E+12"), or enough digits for an ISBN whatever else the cell says. */
+const LOOKS_LIKE_CODE = /^\S*\d\S*$|(\d\D*){8}/;
+
+/**
+ * The header row of a list where `findColumns` found none and the clerk picked the columns: the row above the first
+ * one that may be a product, so a logo or a title isn't read as one. When in doubt a row counts as a product: it
+ * then shows in the list to load by hand, never left out without a word (rule 21). -1: every row counts.
+ */
+export function headerAbove(rows: string[][], code: number, price: number): number {
+	const first = rows.findIndex((r) => {
+		const c = (r[code] ?? '').trim();
+		const p = (r[price] ?? '').trim();
+		if (!c) return false;
+		return LOOKS_LIKE_CODE.test(c) || (p !== '' && (/\d/.test(c) || parseCents(p) !== null));
+	});
+	return first < 0 ? -1 : first - 1;
 }
 
 /** The rows under the header that have a code. A price like "$ 12.500,00" or "11500.50" reads as cents. */

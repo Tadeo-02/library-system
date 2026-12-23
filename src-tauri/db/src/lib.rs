@@ -37,6 +37,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0013_sale_returns.sql"),
     include_str!("../migrations/0014_web_payment.sql"),
     include_str!("../migrations/0015_price_import.sql"),
+    include_str!("../migrations/0016_inactive_categories.sql"),
 ];
 
 /// Open (or create) the database file and bring its schema up to date.

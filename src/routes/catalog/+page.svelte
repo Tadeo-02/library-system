@@ -16,6 +16,7 @@
 	import { count, reasonLabel } from '#lib/labels.ts';
 	import { formatCents } from '#lib/money.ts';
 	import { noFilters, parseSizes, seriesLabel, toFilter } from '#lib/product.ts';
+	import Categories from '#lib/Categories.svelte';
 	import ProductFilters from '#lib/ProductFilters.svelte';
 	import ProductForm from '#lib/ProductForm.svelte';
 	import ProductName from '#lib/ProductName.svelte';
@@ -26,6 +27,7 @@
 	let total = $state(0);
 	let selected = $state<ProductDetail | null>(null);
 	let creating = $state(false);
+	let editingCategories = $state(false);
 	let movements = $state<Movement[]>([]);
 	let error = $state('');
 	let notice = $state('');
@@ -82,11 +84,19 @@
 		saveAnyway = null;
 	}
 
+	/** Show the form of a new product, or the merch categories, in the panel. */
+	function open(panel: 'product' | 'categories') {
+		creating = panel === 'product';
+		editingCategories = panel === 'categories';
+		selected = null;
+		clearMessages();
+	}
+
 	async function select(id: number) {
 		clearMessages();
 		try {
 			const [detail, moves] = await Promise.all([api.productDetail(id), api.stockMovements(id)]);
-			creating = false;
+			creating = editingCategories = false;
 			if (selected?.id !== id) {
 				sizesText = '';
 				sizeStock = {};
@@ -212,9 +222,8 @@
 	<section class="list">
 		<h1>Catálogo</h1>
 		<ProductFilters bind:choice {options}>
-			<button onclick={() => ((creating = true), (selected = null), clearMessages())}>
-				Producto nuevo
-			</button>
+			<button onclick={() => open('product')}>Producto nuevo</button>
+			<button class="secondary" onclick={() => open('categories')}>Categorías</button>
 		</ProductFilters>
 		<p class="muted count" role="status">
 			{count(total, 'producto', 'productos')}{total > rows.length
@@ -276,6 +285,8 @@
 				onsubmit={create}
 				onoptionschange={loadOptions}
 			/>
+		{:else if editingCategories}
+			<Categories {options} onchange={loadOptions} />
 		{:else if selected}
 			<h2><span>Editar</span><span class="muted">#{selected.id}</span></h2>
 			<p class="panel-title">{selected.title}</p>

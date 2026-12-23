@@ -1,4 +1,4 @@
-import type { Contributor, Filter, Kind, Product } from './api.ts';
+import type { Contributor, Filter, Kind, Product, Tag } from './api.ts';
 
 /** "Akira Vol. 3", "Saga #12", or just the series. */
 export function seriesLabel(p: Pick<Product, 'series' | 'issue_number' | 'volume'>): string {
@@ -50,6 +50,11 @@ export function noFilters(): FilterChoice {
 
 /** Tag groups for merch (kind `other`). Its form and filters show only these. */
 export const MERCH_GROUPS = ['category', 'brand', 'character'];
+
+/** Tags a product can take: not the ones it has, nor an inactive category unless it was saved with it (rule 24). */
+export function tagsToOffer(tags: Tag[], picked: number[], saved: number[]): Tag[] {
+	return tags.filter((t) => !picked.includes(t.id) && (t.active || saved.includes(t.id)));
+}
 
 /** What the filters ask for. A filter that the screen hides for the kind picked doesn't count. */
 export function toFilter(c: FilterChoice): Filter {

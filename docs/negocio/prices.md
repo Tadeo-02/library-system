@@ -75,11 +75,13 @@ Products not in the catalog are loaded by hand. (Owner, 2026-12-19.) No publishe
 format below is assumed, so the app finds the columns and the clerk can correct them.
 
 16. In Precios (F3), "Importar lista de una editorial" opens an Excel (`.xlsx`, `.xls`, `.ods`) or CSV file with a
-    publisher's price increases. (Owner, 2026-12-19.)
+    publisher's price increases. The button opens the file, and the changes show right away. (Owner, 2026-12-19 and
+    2026-12-23.)
 17. The app finds the header row (lists start with a logo or a title) and the columns of the code ("ISBN", "EAN",
     "Código") and of the new price ("PVP", "Precio"). Of several price columns it takes the one that says it is
     new, else the last one that isn't an old price, a cost or a price without VAT. If it finds none, or guesses
-    wrong, the clerk picks them. (Owner, 2026-12-19.)
+    wrong, the clerk picks the columns, never the header row: the app works that out. (Owner, 2026-12-19 and
+    2026-12-23.)
 18. Each row is matched by ISBN or barcode, hyphens and spaces ignored (catalog rule 4). A code a spreadsheet
     rounded (`9.78E+12`) is reported, not used. (Owner, 2026-12-19.)
 19. The file has the new price, not a percentage. The preview shows each product's old and new price and leaves

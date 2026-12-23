@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { columnName, findColumns, listRows } from './price-list.ts';
+import { columnName, findColumns, headerAbove, listRows } from './price-list.ts';
+import { handOver, takeOver } from './price-list-file.ts';
 
 const list = [
 	['Editorial de prueba', '', '', ''],
@@ -47,6 +48,38 @@ describe('price list', () => {
 			{ row: 5, code: '978-84-1000-701-7', title: 'Akira 1', price_cents: 1_250_000 },
 			{ row: 7, code: '9789871234567', title: 'Batman', price_cents: null }
 		]);
+	});
+
+	it('starts at the first product when the clerk picks the columns', () => {
+		const odd = [['Editorial 2027'], ['Artículo', 'Valor'], ['978-84-1000-701-7', 'consultar']];
+		expect(headerAbove(odd, 0, 1)).toBe(1);
+		expect(headerAbove([['9.78E+12', '9000']], 0, 1)).toBe(-1); // no header: the first row counts
+		expect(headerAbove([['Artículo', 'Valor']], 0, 1)).toBe(-1);
+	});
+
+	it('never leaves out a row that may be a product', () => {
+		const start = (code: string, price: string) =>
+			headerAbove(
+				[
+					['Artículo', 'Valor'],
+					[code, price],
+					['9789871234567', '9000']
+				],
+				0,
+				1
+			);
+		expect(start('9789877245585 (nuevo)', '')).toBe(0);
+		expect(start('9789877245585*', 'consultar')).toBe(0);
+		expect(start('A12', 'consultar')).toBe(0);
+		expect(start('BATMAN', '$ 9.000')).toBe(0);
+		expect(start('12345', '')).toBe(0);
+	});
+
+	it('hands the opened file to the import screen once', () => {
+		const file = { file_name: 'lista.xlsx', sheets: [] };
+		handOver(file);
+		expect(takeOver()).toBe(file);
+		expect(takeOver()).toBeNull();
 	});
 
 	it('names columns like a spreadsheet', () => {
