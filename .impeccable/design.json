@@ -353,7 +353,7 @@
       "name": "Payment Segmented Control",
       "kind": "chip",
       "refersTo": "segment-on",
-      "description": "2x2 framed grid; selected segment ink with yellow text.",
+      "description": "Framed grid, two segments on top and one across the row; selected segment ink with yellow text.",
       "html": "<div class=\"ds-seg\"><button class=\"on\">Cash</button><button>Card</button><button>Transfer</button><button>Other</button></div>",
       "css": ".ds-seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid #141414}.ds-seg button{font:700 15px 'Archivo Narrow','Arial Narrow',sans-serif;text-transform:uppercase;background:#fff;color:#141414;border:0;border-radius:0;padding:8px 0;cursor:pointer;border-left:1px solid #141414;border-top:1px solid #141414}.ds-seg button:nth-child(odd){border-left:0}.ds-seg button:nth-child(-n+2){border-top:0}.ds-seg button:hover{background:#f2f2f2}.ds-seg button:active{background:#e6e6e6}.ds-seg button.on{background:#141414;color:#ffd400}.ds-seg button:focus-visible{outline:3px solid #0072b0;outline-offset:-3px}"
     },

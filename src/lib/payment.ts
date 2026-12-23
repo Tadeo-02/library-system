@@ -7,7 +7,7 @@ import { parseCents } from './money.ts';
 const digital = (m: Payment) => m === 'card' || m === 'transfer';
 
 export interface Split {
-	/** The method whose amount the clerk types: the digital one. With two, the second. With none, `other`. */
+	/** The method whose amount the clerk types: the digital one. With two, the second. */
 	typedMethod: Payment;
 	restMethod: Payment;
 	/** What is left for `restMethod`. Null until a valid amount is typed. */
@@ -17,7 +17,7 @@ export interface Split {
 }
 
 export function splitPayment(first: Payment, second: Payment, typed: string, total: number): Split {
-	const firstTyped = digital(first) ? !digital(second) : second === 'cash';
+	const firstTyped = digital(first) && !digital(second);
 	const typedMethod = firstTyped ? first : second;
 	const restMethod = typedMethod === first ? second : first;
 	const cents = parseCents(typed);

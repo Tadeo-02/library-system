@@ -10,6 +10,7 @@ pub enum Payment {
     Cash,
     Card,
     Transfer,
+    /// Only in old sales: new ones can't take it (rule 28).
     Other,
     /// A preorder paid on the shop's website, sold when the customer picks it up (rules 24 and 25). Not money
     /// in the drawer.
@@ -44,6 +45,17 @@ impl Payment {
 pub struct SecondPayment {
     pub method: Payment,
     pub cents: i64,
+}
+
+/// "Otro" doesn't say how a sale was paid: new sales can't take it (rule 28). A sale already in a PC's queue is
+/// not checked: it happened.
+pub(crate) fn check_methods(first: Payment, second: Option<SecondPayment>) -> Result<()> {
+    if first == Payment::Other || second.is_some_and(|s| s.method == Payment::Other) {
+        return Err(Error::Invalid(
+            "\"Otro\" ya no se usa. Elegir efectivo, tarjeta o transferencia".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Two methods, not the same one twice, and each pays a part of the total (rule 10).
@@ -262,6 +274,7 @@ pub fn create(conn: &Connection, s: NewSale) -> Result<Sale> {
     if s.items.is_empty() {
         return Err(Error::Invalid("La venta no tiene productos".into()));
     }
+    check_methods(s.payment_method, s.second_payment)?;
     let paid = paid_day(&tx, &s)?;
     let mut lines = Vec::with_capacity(s.items.len());
     for it in &s.items {
@@ -665,6 +678,7 @@ pub fn create_late(conn: &Connection, s: LateSale) -> Result<Sale> {
             return get(conn, id);
         }
     }
+    check_methods(s.payment_method, s.second_payment)?;
     let sold_at = late_sold_at(&tx, &s.day_start)?;
     if s.items.is_empty() {
         return Err(Error::Invalid("La venta no tiene productos".into()));
@@ -1208,6 +1222,52 @@ mod tests {
     }
 
     #[test]
+    fn new_sales_cant_be_paid_with_other_but_old_ones_can_be_returned() {
+        let conn = open_in_memory().unwrap();
+        let a = create_product(&conn, &comic("A", "1", 1000, 5)).unwrap();
+        let other = |first, second| NewSale {
+            payment_method: first,
+            second_payment: second,
+            ..sale(&[(a.id, 1)], 0)
+        };
+        let part = SecondPayment {
+            method: Payment::Other,
+            cents: 400,
+        };
+        for s in [
+            other(Payment::Other, None),
+            other(Payment::Cash, Some(part)),
+        ] {
+            let error = create(&conn, s).unwrap_err().to_string();
+            assert!(error.contains("ya no se usa"), "{error}");
+        }
+        let mut fair = late("2026-12-10 03:00:00", &[(a.id, 1)], 0);
+        fair.payment_method = Payment::Other;
+        assert!(create_late(&conn, fair).is_err());
+        assert_eq!(get_product(&conn, a.id).unwrap().stock_qty, 5);
+
+        // A sale from before keeps it, and its money goes back by it (rule 13).
+        let old = create(&conn, sale(&[(a.id, 1)], 0)).unwrap();
+        conn.execute(
+            "UPDATE sales SET payment_method = 'other' WHERE id = ?1",
+            [old.id],
+        )
+        .unwrap();
+        let back = crate::returns::NewReturn {
+            sale_id: old.id,
+            items: vec![crate::returns::NewReturnItem {
+                item_id: old.items[0].id,
+                qty: 1,
+            }],
+            payment_method: Payment::Other,
+        };
+        assert_eq!(
+            crate::returns::create(&conn, &back).unwrap().returned_cents,
+            1000
+        );
+    }
+
+    #[test]
     fn two_methods_must_differ_and_each_pay_a_part() {
         let conn = open_in_memory().unwrap();
         let a = create_product(&conn, &comic("A", "1", 1000, 9)).unwrap();
@@ -1331,6 +1391,22 @@ mod tests {
             discount_cents: 0,
             note: None,
         }
+    }
+
+    #[test]
+    fn a_queued_sale_paid_with_other_still_goes_through() {
+        let conn = open_in_memory().unwrap();
+        let a = create_product(&conn, &comic("A", "1", 1000, 5)).unwrap();
+        let mut first = sent("r1", "2026-12-10 22:50:00", &[(a.id, 1, 1000)]);
+        first.payment_method = Payment::Other;
+        assert_eq!(record_sent(&conn, first).unwrap().payment_method, "other");
+        let mut second = sent("r2", "2026-12-10 22:55:00", &[(a.id, 1, 1000)]);
+        second.second_payment = Some(SecondPayment {
+            method: Payment::Other,
+            cents: 400,
+        });
+        let paid = record_sent(&conn, second).unwrap().second_payment.unwrap();
+        assert_eq!(paid.method, Payment::Other);
     }
 
     #[test]

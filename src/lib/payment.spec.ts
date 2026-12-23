@@ -24,14 +24,6 @@ describe('splitPayment', () => {
 		expect(s.second).toEqual({ method: 'transfer', cents: 200000 });
 	});
 
-	it('types the other part with cash and other, in either order', () => {
-		const second = splitPayment('cash', 'other', '2000', 1200000);
-		expect([second.typedMethod, second.rest]).toEqual(['other', 1000000]);
-		const first = splitPayment('other', 'cash', '2000', 1200000);
-		expect(first.typedMethod).toBe('other');
-		expect(first.second).toEqual({ method: 'cash', cents: 1000000 });
-	});
-
 	it('needs more than 0 and less than the total', () => {
 		for (const typed of ['', '0', 'x', '12.000', '13.000'])
 			expect(splitPayment('cash', 'card', typed, 1200000).second).toBeNull();
