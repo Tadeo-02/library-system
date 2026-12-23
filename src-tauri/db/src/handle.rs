@@ -29,6 +29,7 @@ pub const READS: &[&str] = &[
     "product_options",
     "stock_movements",
     "preview_price_change",
+    "preview_price_import",
     "sales_for_day",
     "prices_on_day",
     "recent_sales",
@@ -113,6 +114,14 @@ pub fn handle(conn: &Connection, name: &str, args: Value) -> Result<Value> {
         "preview_price_change" => {
             let a: PriceChange = parse(name, args)?;
             to_json(prices::preview(conn, &a.change)?)
+        }
+        "preview_price_import" => {
+            let a: PriceImport = parse(name, args)?;
+            to_json(prices::preview_import(conn, &a.rows)?)
+        }
+        "apply_price_import" => {
+            let a: ApplyPriceImport = parse(name, args)?;
+            to_json(prices::apply_import(conn, &a.prices, a.note.as_deref())?)
         }
         "apply_price_change" => {
             let a: PriceChange = parse(name, args)?;
@@ -230,6 +239,17 @@ struct CreateProduct {
 struct UpdateProduct {
     id: i64,
     product: products::Fields,
+}
+
+#[derive(Deserialize)]
+struct PriceImport {
+    rows: Vec<prices::ListRow>,
+}
+
+#[derive(Deserialize)]
+struct ApplyPriceImport {
+    prices: Vec<prices::ImportPrice>,
+    note: Option<String>,
 }
 
 #[derive(Deserialize)]

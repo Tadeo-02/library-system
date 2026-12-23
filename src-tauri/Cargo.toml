@@ -15,7 +15,7 @@ default-members = [".", "db", "server"]
 
 [workspace.package]
 # The app shows this crate version (`app_info` in db/src/handle.rs): keep it shared by both crates.
-version = "0.26.0"
+version = "0.28.0"
 authors = ["Tadeo"]
 license = ""
 repository = "https://github.com/Tadeo-02/library-system"
@@ -50,12 +50,15 @@ ureq = { version = "3", default-features = false, features = ["json", "rustls-no
 uuid = { version = "1", features = ["v4"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 argon2 = { version = "0.5", features = ["std"] }
+calamine = "0.40.0"
+encoding_rs = "0.8.44"
 
 [dev-dependencies]
 # Tests of online mode run against a real server on 127.0.0.1.
 library-server = { path = "server" }
 tokio = { version = "1", features = ["rt-multi-thread", "net"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+rust_xlsxwriter = { version = "0.106.0", default-features = false }
 
 [profile.release]
 # Small, fast binary for low-end PCs.

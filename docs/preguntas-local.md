@@ -23,7 +23,7 @@ Las preguntas 1 a 3 ya están respondidas: las dos PCs usan una base de datos en
 11. Respondida (dueño, 2026-12-19): el merch no usa código de barras.
 12. ¿Las remeras y otras prendas vienen en talles o colores? ¿Cuáles?
 13. ¿Se cobran en la misma caja que los libros y cómics?
-14. ¿Quieren ver las ventas de merch separadas de las de libros y cómics?
-15. ¿Ponen el precio a partir del costo, por ejemplo costo más 60 %?
+14. Respondida (dueño, 2026-12-19): no quieren ver las ventas de merch separadas.
+15. Respondida (dueño, 2026-12-19): no ponen el precio desde el costo.
 16. Respondida (dueño, 2026-12-19): pegan una etiqueta con el código interno escrito a mano.
 17. ¿Tienen merch en consignación, que pagan solo si se vende?

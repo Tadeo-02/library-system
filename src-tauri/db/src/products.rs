@@ -69,6 +69,8 @@ pub struct Detail {
     pub format: Option<String>,
     pub pages: Option<i64>,
     pub release_date: Option<String>,
+    /// Only in the form, never in lists (prices rule 14).
+    pub cost_cents: i64,
     pub contributors: Vec<Contributor>,
     pub tag_ids: Vec<i64>,
 }
@@ -100,6 +102,8 @@ pub struct Fields {
     pub release_date: Option<String>,
     pub is_preorder: bool,
     pub price_cents: i64,
+    /// What the product costs the shop (prices rules 11 and 12). 0 means "no cost".
+    pub cost_cents: i64,
     pub tag_ids: Vec<i64>,
     /// Variant covers and reprints can share a code. Off by default to catch typing mistakes.
     pub allow_shared_code: bool,
@@ -144,7 +148,7 @@ fn blank_to_none(s: &Option<String>) -> Option<&str> {
 
 /// "978-987-724-558-5" and "9789877245585" are the same code. Codes that aren't plain
 /// numbers are only trimmed.
-fn clean_code(code: &str) -> String {
+pub(crate) fn clean_code(code: &str) -> String {
     let code = code.trim();
     let bare: String = code
         .chars()
@@ -255,6 +259,9 @@ fn write_fields(conn: &Connection, id: i64, f: &Fields) -> Result<()> {
     if f.price_cents < 0 {
         return Err(Error::Invalid("El precio no puede ser negativo".into()));
     }
+    if f.cost_cents < 0 {
+        return Err(Error::Invalid("El costo no puede ser negativo".into()));
+    }
     if f.pages.is_some_and(|n| n <= 0) || f.series_total.is_some_and(|n| n <= 0) {
         return Err(Error::Invalid(
             "Las páginas y el total de la serie tienen que ser más de cero".into(),
@@ -314,7 +321,7 @@ fn write_fields(conn: &Connection, id: i64, f: &Fields) -> Result<()> {
                     issue_number = :issue_number, volume = :volume, series_total = :series_total,
                     edition = :edition, variant = :variant, format = :format, pages = :pages,
                     release_date = :release_date, is_preorder = :is_preorder,
-                    price_cents = :price_cents, sku = COALESCE(:sku, sku), updated_at = datetime('now')
+                    price_cents = :price_cents, cost_cents = :cost_cents, sku = COALESCE(:sku, sku), updated_at = datetime('now')
               WHERE id = :id",
     )?
     .execute(named_params! {
@@ -336,6 +343,7 @@ fn write_fields(conn: &Connection, id: i64, f: &Fields) -> Result<()> {
         ":release_date": release_date,
         ":is_preorder": f.is_preorder,
         ":price_cents": f.price_cents,
+        ":cost_cents": f.cost_cents,
         ":sku": sku,
     })?;
     tags::set(conn, id, &f.tag_ids)
@@ -455,15 +463,12 @@ pub fn add_sizes(conn: &Connection, id: i64, sizes: &[NewSize]) -> Result<Vec<Pr
                     title: original.title.clone(),
                     variant: Some(size.variant.clone()),
                     price_cents: original.price_cents,
+                    cost_cents,
                     tag_ids: tag_ids.clone(),
                     ..Fields::default()
                 },
                 initial_stock: size.initial_stock,
             },
-        )?;
-        tx.execute(
-            "UPDATE products SET cost_cents = ?1 WHERE id = ?2",
-            params![cost_cents, new_id],
         )?;
         ids.push(new_id);
     }
@@ -536,7 +541,7 @@ pub fn detail(conn: &Connection, id: i64) -> Result<Detail> {
     let contributors = contributors::for_product(conn, id)?;
     let tag_ids = tags::for_product(conn, id)?;
     Ok(conn.query_row(
-        "SELECT series_total, format, pages, release_date FROM products WHERE id = ?1",
+        "SELECT series_total, format, pages, release_date, cost_cents FROM products WHERE id = ?1",
         [id],
         |r| {
             Ok(Detail {
@@ -545,6 +550,7 @@ pub fn detail(conn: &Connection, id: i64) -> Result<Detail> {
                 format: r.get(1)?,
                 pages: r.get(2)?,
                 release_date: r.get(3)?,
+                cost_cents: r.get(4)?,
                 contributors,
                 tag_ids,
             })
@@ -751,6 +757,30 @@ pub(crate) mod tests {
             .unwrap();
         let c = create(&conn, &comic("Saga", "3", 399, 1)).unwrap();
         assert_eq!(c.sku.as_deref(), Some("42"));
+    }
+
+    #[test]
+    fn the_cost_is_kept_in_the_form_for_every_kind_and_never_negative() {
+        let conn = open_in_memory().unwrap();
+        let mut saga = comic("Saga", "1", 160_000, 1);
+        saga.fields.cost_cents = 100_000;
+        let p = create(&conn, &saga).unwrap();
+        assert_eq!(detail(&conn, p.id).unwrap().cost_cents, 100_000);
+
+        // An update sends every field: 0 is "no cost" (rule 12).
+        saga.fields.cost_cents = 0;
+        update(&conn, p.id, &saga.fields).unwrap();
+        assert_eq!(detail(&conn, p.id).unwrap().cost_cents, 0);
+
+        saga.fields.cost_cents = -1;
+        let error = update(&conn, p.id, &saga.fields).unwrap_err().to_string();
+        assert!(error.contains("costo"), "{error}");
+
+        // Merch too.
+        let mut cup = tshirt(&conn, Some("S"));
+        cup.fields.cost_cents = 50_000;
+        let cup = create(&conn, &cup).unwrap();
+        assert_eq!(detail(&conn, cup.id).unwrap().cost_cents, 50_000);
     }
 
     #[test]
