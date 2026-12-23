@@ -161,6 +161,31 @@ pub fn pending_sales(conn: &Connection, day: Option<&str>) -> Result<Vec<Sale>> 
     Ok(not_in_copy(conn, day)?.iter().map(as_sale).collect())
 }
 
+/// A line of a sale the copy doesn't have yet, for the reports.
+pub struct PendingLine {
+    pub sold_at: String,
+    pub product_id: i64,
+    pub qty: i64,
+    /// Less its own discount and its share of the sale's.
+    pub cents: i64,
+}
+
+pub fn pending_lines(conn: &Connection) -> Result<Vec<PendingLine>> {
+    let mut lines = vec![];
+    for s in not_in_copy(conn, None)? {
+        let (_, shares) = sales::check_sent(&s)?;
+        for (it, share) in s.items.iter().zip(shares) {
+            lines.push(PendingLine {
+                sold_at: s.sold_at.clone(),
+                product_id: it.product_id,
+                qty: it.qty,
+                cents: it.unit_price_cents * it.qty - it.discount_cents - share,
+            });
+        }
+    }
+    Ok(lines)
+}
+
 fn not_in_copy(conn: &Connection, day: Option<&str>) -> Result<Vec<SentSale>> {
     let mut stmt = conn.prepare_cached(&format!(
         "SELECT payload FROM local_outbox o
