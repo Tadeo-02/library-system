@@ -217,6 +217,7 @@ mod tests {
                 items: vec![NewReturnItem {
                     item_id: s.items[0].id,
                     qty: 1,
+                    damaged: false,
                 }],
                 payment_method: Payment::Web,
             },

@@ -24,6 +24,9 @@ Questions 4–17 (Windows version, invoicing, merch). That file stays until they
   2026-12-23). To ask: do they take anything besides cash, card and transfer (Mercado Pago with QR, a gift voucher,
   a credit note)? If so, a button with that name is added.
 
+- **Something returned damaged: to confirm with the shop.** The app gives the money back and counts it as a loss, on an
+  assumption (sales rule 29; owner, 2026-12-23). To ask: do they give the money back, or only swap it for another one?
+
 - **Discontinued** (was catalog rule 15): a mark apart from `active` for a product that can't be ordered again
   but still sells while it has stock. On hold (owner, 2026-12-18): the app has no restock list, so the mark would
   have no effect. Take it up again if a restock list is built (e.g. from `min_stock`): a discontinued product

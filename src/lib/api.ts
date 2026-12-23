@@ -201,10 +201,10 @@ export interface Sale {
 	pending: boolean;
 }
 
-/** Units of a sale to give back (sales rules 12 and 13). */
+/** Units of a sale to give back (sales rules 12 and 13). `damaged`: they leave the stock as a loss (rule 29). */
 export interface NewReturn {
 	sale_id: number;
-	items: { item_id: number; qty: number }[];
+	items: { item_id: number; qty: number; damaged: boolean }[];
 	payment_method: Payment;
 }
 
