@@ -42,7 +42,7 @@ so it stays fast on a low-end PC.
 
 Built on the screen Reportes, below the months: `best_sellers` in `src-tauri/db/src/reports.rs`.
 
-## Not built yet
+## Not built
 
-HU-20 also asks for a free date range: month and year may be enough (to confirm). Profit has no rules yet. Propose the
-rules to the owner first.
+- **Free date range**: not needed, month and year are enough. (Owner, 2026-12-23.)
+- **Profit** has no rules yet. Propose them to the owner first.
