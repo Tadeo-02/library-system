@@ -88,16 +88,20 @@ pub fn handle(conn: &Connection, name: &str, args: Value) -> Result<Value> {
             to_json(tags::rename_category(conn, a.id, &a.name)?)
         }
         "set_category_active" => {
-            let a: SetCategoryActive = parse(name, args)?;
+            let a: SetActive = parse(name, args)?;
             to_json(tags::set_category_active(conn, a.id, a.active)?)
         }
         "create_product" => {
             let a: CreateProduct = parse(name, args)?;
-            to_json(products::create(conn, &a.product)?)
+            to_json(products::load(conn, &a.product)?)
         }
         "update_product" => {
             let a: UpdateProduct = parse(name, args)?;
             to_json(products::update(conn, a.id, &a.product)?)
+        }
+        "set_product_active" => {
+            let a: SetActive = parse(name, args)?;
+            to_json(products::set_active(conn, a.id, a.active)?)
         }
         "add_sizes" => {
             let a: AddSizes = parse(name, args)?;
@@ -245,7 +249,7 @@ struct RenameCategory {
 }
 
 #[derive(Deserialize)]
-struct SetCategoryActive {
+struct SetActive {
     id: i64,
     active: bool,
 }

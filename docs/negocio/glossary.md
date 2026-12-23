@@ -6,6 +6,7 @@
 | kind `book` / `comic` / `other` | Libro / Cómic / Merch | The class of a product. `other` is merch: cups, T-shirts, toys.                                       |
 | category (tag group `category`) | Categoría             | Merch type: Taza, Remera, Juguete, Figura, Póster, Otro… The shop can add, rename or deactivate them. |
 | internal code (`sku`)           | Código interno        | A short number per product, never repeated. Merch's only code; books have an ISBN too.                |
+| inactive product (`active = 0`) | Desactivado           | Hidden from sale and search, never deleted. Can be made active again (catalog rules 27 to 30).        |
 | tag, tag group                  | Etiqueta              | Fixed groups: Tipo, Origen, Marca, Línea, Personaje, Género, Edad, Categoría.                         |
 | contributor                     | Autor                 | A person with a role on a product: writer, artist, colorist, cover…                                   |
 | variant                         | Variante, Talle       | Variant cover, or size/color for merch (catalog rules 16 to 21).                                      |

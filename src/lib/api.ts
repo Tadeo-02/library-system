@@ -33,6 +33,13 @@ export interface Product {
 	is_preorder: boolean;
 	price_cents: number;
 	stock_qty: number;
+	/** Inactive products are hidden, never deleted (catalog rule 27). */
+	active: boolean;
+}
+
+/** A product just loaded. `reactivated`: it was an inactive size, made active again (catalog rule 29). */
+export interface LoadedProduct extends Product {
+	reactivated: boolean;
 }
 
 export interface ProductDetail extends Product {
@@ -95,6 +102,8 @@ export interface Filter {
 	series?: string | null;
 	/** Products must have all of these. */
 	tag_ids?: number[];
+	/** Only the inactive products, instead of only the active ones (catalog rule 30). */
+	inactive?: boolean;
 }
 
 export interface ProductPage {
@@ -397,7 +406,10 @@ export const api = {
 	renameCategory: (id: number, name: string) => call<void>('rename_category', { id, name }),
 	setCategoryActive: (id: number, active: boolean) =>
 		call<void>('set_category_active', { id, active }),
-	createProduct: (product: NewProduct) => call<Product>('create_product', { product }),
+	createProduct: (product: NewProduct) => call<LoadedProduct>('create_product', { product }),
+	/** Nothing else changes, its stock neither (catalog rule 27). */
+	setProductActive: (id: number, active: boolean) =>
+		call<Product>('set_product_active', { id, active }),
 	previewPriceImport: (rows: { code: string; price_cents: number }[]) =>
 		call<ImportPreview>('preview_price_import', { rows }),
 	/** All or nothing; `note` is the file's name (prices rule 20). */
@@ -405,8 +417,11 @@ export const api = {
 		call<{ batch_id: number; changed: number }>('apply_price_import', { prices, note }),
 	updateProduct: (id: number, product: ProductFields) =>
 		call<Product>('update_product', { id, product }),
-	/** Other sizes of a merch item, each a new product copied from it (catalog rules 16 to 19). All or none. */
-	addSizes: (id: number, sizes: NewSize[]) => call<Product[]>('add_sizes', { id, sizes }),
+	/**
+	 * Other sizes of a merch item, each a new product copied from it (catalog rules 16 to 19), or an inactive
+	 * one brought back (rule 29). All or none.
+	 */
+	addSizes: (id: number, sizes: NewSize[]) => call<LoadedProduct[]>('add_sizes', { id, sizes }),
 	/**
 	 * A purchase needs its total cost (stock rule 13), and may carry when its real day started here, in UTC,
 	 * if it was sold at a fair (sales rule 18). Other reasons take neither.

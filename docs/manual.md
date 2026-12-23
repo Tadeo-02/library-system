@@ -23,6 +23,16 @@ Cómo se usa la app en el día a día. Para instalarla: [instalar-windows.md](in
 - **Dar de baja** no borra nada: la categoría no se puede elegir para productos nuevos, y los que ya la tienen se
   siguen vendiendo igual. **Activar** la vuelve a dejar como antes.
 
+## Desactivar un producto
+
+- En **Catálogo**, abrir el producto y tocar **Desactivar**. No se borra nada: deja de aparecer en Vender, en la
+  búsqueda y en Precios, y conserva su código, su stock y su historial.
+- Si todavía tiene stock, la app avisa cuántas unidades son y pide confirmar.
+- Para volver a venderlo: en Catálogo marcar **Ver desactivados**, abrirlo y tocar **Reactivar**.
+- Si se carga un talle de merch que estaba desactivado (mismo título y talle), la app reactiva ese en vez de crear
+  otro, y lo avisa. Conserva su código interno, así que sirve la etiqueta vieja. El stock inicial escrito se suma al
+  que tenía.
+
 ## Costo y recargo
 
 - En la ficha de cada producto se puede escribir su **costo**. Al lado, la app muestra el **recargo**: cuánto

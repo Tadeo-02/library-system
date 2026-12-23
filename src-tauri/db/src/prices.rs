@@ -59,6 +59,8 @@ fn div_round(n: i64, d: i64) -> i64 {
     }
 }
 
+const ALL_INACTIVE: &str = "Los productos elegidos están desactivados. Volver a buscar";
+
 /// The shop rounds its own prices, the merch's, to $ 100 (rule 5).
 const MERCH_STEP: i64 = 10_000;
 
@@ -84,7 +86,8 @@ pub fn new_price(old: i64, mode: Mode, value: i64, kind: Kind) -> Result<i64> {
     })
 }
 
-/// What the change would do, without saving anything.
+/// What the change would do, without saving anything. A product made inactive since it was picked, e.g. on the
+/// other PC, is left out (catalog rule 8).
 pub fn preview(conn: &Connection, c: &BulkChange) -> Result<Vec<PreviewLine>> {
     if c.product_ids.is_empty() {
         return Err(Error::Invalid("Elegir al menos un producto".into()));
@@ -94,18 +97,23 @@ pub fn preview(conn: &Connection, c: &BulkChange) -> Result<Vec<PreviewLine>> {
             "No se puede bajar un precio 100% o más".into(),
         ));
     }
-    c.product_ids
-        .iter()
-        .map(|&id| {
-            let p = products::get(conn, id)?;
-            Ok(PreviewLine {
-                product_id: id,
-                new_price_cents: new_price(p.price_cents, c.mode, c.value, p.kind)?,
-                title: p.title,
-                old_price_cents: p.price_cents,
-            })
-        })
-        .collect()
+    let mut lines = Vec::with_capacity(c.product_ids.len());
+    for &id in &c.product_ids {
+        let p = products::get(conn, id)?;
+        if !p.active {
+            continue;
+        }
+        lines.push(PreviewLine {
+            product_id: id,
+            new_price_cents: new_price(p.price_cents, c.mode, c.value, p.kind)?,
+            title: p.title,
+            old_price_cents: p.price_cents,
+        });
+    }
+    if lines.is_empty() {
+        return Err(Error::Invalid(ALL_INACTIVE.into()));
+    }
+    Ok(lines)
 }
 
 /// Apply the change to every product in one transaction. All or nothing.
@@ -298,6 +306,10 @@ pub fn apply_import(
             ));
         }
         let product = products::get(&tx, p.product_id)?;
+        // Made inactive since the preview (catalog rule 8).
+        if !product.active {
+            continue;
+        }
         if p.price_cents < 0 {
             return Err(Error::Invalid(format!(
                 "\"{}\": el precio no puede ser negativo",
@@ -308,6 +320,9 @@ pub fn apply_import(
             p.product_id,
             new_price(product.price_cents, Mode::Set, p.price_cents, product.kind)?,
         ));
+    }
+    if new.is_empty() {
+        return Err(Error::Invalid(ALL_INACTIVE.into()));
     }
     tx.execute(
         "INSERT INTO price_change_batches (mode, value, note) VALUES ('import', 0, ?1)",
@@ -480,6 +495,51 @@ mod tests {
         assert!(preview.repeated.is_empty());
         // Nothing saved yet.
         assert_eq!(get(&conn, saga).unwrap().price_cents, 1_000_000);
+    }
+
+    #[test]
+    fn bulk_changes_leave_out_a_product_made_inactive_after_picking_it() {
+        let conn = open_in_memory().unwrap();
+        let saga = with_code(&conn, "Saga", "9789877245585", 100_000);
+        let akira = with_code(&conn, "Akira", "9788410007017", 100_000);
+        products::set_active(&conn, akira, false).unwrap();
+        let price = |id| get(&conn, id).unwrap().price_cents;
+        let change = |product_ids| BulkChange {
+            mode: Mode::Set,
+            value: 200_000,
+            product_ids,
+            note: None,
+        };
+        let to = |product_id| ImportPrice {
+            product_id,
+            price_cents: 300_000,
+        };
+
+        assert_eq!(apply(&conn, &change(vec![saga, akira])).unwrap().changed, 1);
+        assert_eq!((price(saga), price(akira)), (200_000, 100_000));
+        let applied = apply_import(&conn, &[to(saga), to(akira)], None).unwrap();
+        assert_eq!(applied.changed, 1);
+        assert_eq!((price(saga), price(akira)), (300_000, 100_000));
+
+        assert!(apply(&conn, &change(vec![akira])).is_err());
+        assert!(apply_import(&conn, &[to(akira)], None).is_err());
+    }
+
+    #[test]
+    fn undoing_a_bulk_change_reaches_products_made_inactive_since() {
+        let conn = open_in_memory().unwrap();
+        let saga = with_code(&conn, "Saga", "9789877245585", 100_000);
+        let change = BulkChange {
+            mode: Mode::Set,
+            value: 200_000,
+            product_ids: vec![saga],
+            note: None,
+        };
+        let batch = apply(&conn, &change).unwrap().batch_id;
+        products::set_active(&conn, saga, false).unwrap();
+        undo(&conn, batch, false).unwrap();
+        let p = get(&conn, saga).unwrap();
+        assert_eq!((p.price_cents, p.active), (100_000, false));
     }
 
     #[test]
