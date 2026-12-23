@@ -179,4 +179,22 @@ Decision: [0009](../decisiones/0009-online-database-offline-sales.md).
     the percentage. If the quantity changes, so does the amount. The 10 % cap on books doesn't change
     ([prices.md](prices.md) rule 9): more than that is refused.
 
+## Exchanging products (built)
+
+**Assumption**, to confirm with the shop: the customer pays the difference, or gets it back. (Owner, 2026-12-23.)
+
+31. In Ventas, "Cambiar" takes back products of a sale and gives others, as one step: a return (rule 12) and a new
+    sale, saved together or not at all. The new sale points at that return (`sales.exchange_return_id`) and shows
+    "Cambio de la venta #N". It needs the connection in online mode, like a return (rule 15).
+32. What comes back is worth what the customer paid for it, less its discounts (rule 22). What they take goes at
+    today's price, without discount.
+    - If it costs more, the customer pays the difference by cash, card or transfer. The new sale is paid with the
+      method of the old one for the part that came back, and with the other one for the difference (rule 10).
+    - If it costs less, the difference goes back by a method of the old sale (rule 13).
+33. The day's money counts both: the return comes off as in rule 12, and the new sale adds its total. Both count on the
+    day of the exchange, so the day's total changes by the difference.
+34. If a price changed since the screen showed the difference (another PC), nothing is saved and the screen shows the
+    new one. A sale paid on the website or, even in part, with the old "Otro" isn't exchanged this way: a return and
+    then a sale. The new sale can be voided or returned like any other; voiding it doesn't undo the return.
+
 See [open-questions.md](open-questions.md) for what is still unknown.

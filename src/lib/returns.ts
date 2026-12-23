@@ -9,6 +9,20 @@ export function fullyReturned(s: Items): boolean {
 	return s.items.length > 0 && s.items.every((i) => i.returned_qty === i.qty);
 }
 
+/**
+ * The methods what came back in an exchange can count by. None for a sale paid on the website or, even in part,
+ * with the old "Otro": those aren't exchanged (sales rule 34).
+ */
+export function exchangeMethods(s: Pick<Sale, 'payment_method' | 'second_payment'>): Payment[] {
+	const methods = saleMethods(s);
+	return methods.some((m) => m === 'web' || m === 'other') ? [] : methods;
+}
+
+/** The one or two methods a sale was paid with. */
+export function saleMethods(s: Pick<Sale, 'payment_method' | 'second_payment'>): Payment[] {
+	return s.second_payment ? [s.payment_method, s.second_payment.method] : [s.payment_method];
+}
+
 /** "2 × Saga, 1 × Taza (devuelto: 1)". */
 export function itemsText(s: Items): string {
 	return s.items

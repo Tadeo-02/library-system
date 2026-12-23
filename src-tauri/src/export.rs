@@ -21,7 +21,7 @@ const SHEETS: [(&str, &str, &str); 5] = [
     ),
     (
         "ventas.csv",
-        "Venta;Fecha;Estado;Pago;Producto;Título;Cantidad;Precio unitario;Descuento del producto;Total del producto;Descuento de la venta;Total de la venta;Segundo medio de pago;Pagado con el segundo medio",
+        "Venta;Fecha;Estado;Pago;Producto;Título;Cantidad;Precio unitario;Descuento del producto;Total del producto;Descuento de la venta;Total de la venta;Segundo medio de pago;Pagado con el segundo medio;Cambio de la venta",
         "SELECT s.id, datetime(coalesce(s.sold_at, s.created_at), 'localtime'),
                 CASE s.status WHEN 'voided' THEN 'Anulada' ELSE 'Completada' END,
                 CASE s.payment_method WHEN 'cash' THEN 'Efectivo' WHEN 'card' THEN 'Tarjeta'
@@ -36,7 +36,8 @@ const SHEETS: [(&str, &str, &str); 5] = [
                 CASE s.second_payment_method WHEN 'cash' THEN 'Efectivo' WHEN 'card' THEN 'Tarjeta'
                                              WHEN 'transfer' THEN 'Transferencia' WHEN 'other' THEN 'Otro' END,
                 CASE WHEN s.second_payment_cents IS NOT NULL
-                     THEN printf('%d,%02d', s.second_payment_cents / 100, s.second_payment_cents % 100) END
+                     THEN printf('%d,%02d', s.second_payment_cents / 100, s.second_payment_cents % 100) END,
+                (SELECT r.sale_id FROM sale_returns r WHERE r.id = s.exchange_return_id)
            FROM sales s JOIN sale_items i ON i.sale_id = s.id ORDER BY s.id, i.id",
     ),
     (

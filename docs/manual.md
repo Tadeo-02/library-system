@@ -30,6 +30,14 @@ Cómo se usa la app en el día a día. Para instalarla: [instalar-windows.md](in
 - Para descontar un monto en pesos, cambiar el **%** de al lado por **$**.
 - Un libro o cómic lleva hasta 10 % en total. Si se pasa, la app avisa y no guarda la venta.
 
+## Cambiar un producto por otro
+
+- En **Ventas**, buscar la venta (elegir el día) y tocar **Cambiar**. Elegir qué trae el cliente y buscar lo que se
+  lleva.
+- Lo que trae vale lo que pagó, con sus descuentos. Lo que se lleva va al precio de hoy.
+- La app dice cuánto cobrar o cuánto devolver. Si hay que cobrar, elegir el medio de pago.
+- Una compra pagada en la web no se cambia así: hacer la devolución y después una venta.
+
 ## Devolver algo dañado
 
 - En **Ventas**, tocar **Devolver**, elegir cuántas unidades y marcar **Está dañado**. La plata vuelve igual, pero el

@@ -114,7 +114,14 @@ pub fn preview(conn: &Connection, r: &NewReturn) -> Result<Preview> {
 /// Returns the sale as it is now.
 pub fn create(conn: &Connection, r: &NewReturn) -> Result<Sale> {
     let tx = conn.unchecked_transaction()?;
-    let lines = work_out(&tx, r)?;
+    insert(&tx, r)?;
+    tx.commit()?;
+    sales::get(conn, r.sale_id)
+}
+
+/// `create` without its own transaction, for an exchange. Returns the return's id and its money.
+pub(crate) fn insert(tx: &Connection, r: &NewReturn) -> Result<(i64, i64)> {
+    let lines = work_out(tx, r)?;
     let total: i64 = lines.iter().map(|l| l.amount_cents).sum();
     tx.execute(
         "INSERT INTO sale_returns (sale_id, payment_method, total_cents) VALUES (?1, ?2, ?3)",
@@ -144,8 +151,7 @@ pub fn create(conn: &Connection, r: &NewReturn) -> Result<Sale> {
             )?;
         }
     }
-    tx.commit()?;
-    sales::get(conn, r.sale_id)
+    Ok((return_id, total))
 }
 
 #[derive(Debug, Clone, Serialize)]

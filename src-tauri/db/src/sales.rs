@@ -173,6 +173,8 @@ pub struct Sale {
     /// When it was saved here. Later than `sold_at` for a sale made offline.
     pub created_at: String,
     pub items: Vec<SaleItem>,
+    /// The sale whose products were exchanged for these ones (rule 31).
+    pub exchange_of: Option<i64>,
     /// Still in this PC's queue, not on the server yet ("Por enviar"). It has no number: `id` is 0.
     pub pending: bool,
 }
@@ -249,16 +251,21 @@ pub(crate) fn shares(discount: i64, totals: &[i64]) -> Vec<i64> {
 /// Longest `request_id` accepted. A UUID is 36 characters.
 const MAX_REQUEST_ID: usize = 64;
 
-/// Record a sale at current prices and take the items out of stock.
-/// All or nothing: if any item is short on stock, nothing is saved.
-/// A `request_id` already saved returns that sale and changes nothing.
-pub fn create(conn: &Connection, s: NewSale) -> Result<Sale> {
-    let request_id = s.request_id.as_deref().map(str::trim);
-    if request_id.is_some_and(|r| r.is_empty() || r.len() > MAX_REQUEST_ID) {
+pub(crate) fn checked_request_id(id: Option<&str>) -> Result<Option<&str>> {
+    let id = id.map(str::trim);
+    if id.is_some_and(|r| r.is_empty() || r.len() > MAX_REQUEST_ID) {
         return Err(Error::Invalid(
             "El identificador de la venta no es válido".into(),
         ));
     }
+    Ok(id)
+}
+
+/// Record a sale at current prices and take the items out of stock.
+/// All or nothing: if any item is short on stock, nothing is saved.
+/// A `request_id` already saved returns that sale and changes nothing.
+pub fn create(conn: &Connection, s: NewSale) -> Result<Sale> {
+    let request_id = checked_request_id(s.request_id.as_deref())?;
     let tx = conn.unchecked_transaction()?;
     if let Some(r) = request_id {
         let saved: Option<i64> = tx
@@ -271,17 +278,25 @@ pub fn create(conn: &Connection, s: NewSale) -> Result<Sale> {
             return get(conn, id);
         }
     }
+    let id = insert(&tx, &s)?;
+    tx.commit()?;
+    get(conn, id)
+}
+
+/// `create` without its own transaction, for an exchange. Returns the sale's id.
+pub(crate) fn insert(tx: &Connection, s: &NewSale) -> Result<i64> {
+    let request_id = checked_request_id(s.request_id.as_deref())?;
     if s.items.is_empty() {
         return Err(Error::Invalid("La venta no tiene productos".into()));
     }
     check_methods(s.payment_method, s.second_payment)?;
-    let paid = paid_day(&tx, &s)?;
+    let paid = paid_day(tx, s)?;
     let mut lines = Vec::with_capacity(s.items.len());
     for it in &s.items {
         if it.qty <= 0 {
             return Err(Error::Invalid("La cantidad tiene que ser 1 o más".into()));
         }
-        let p = products::get(&tx, it.product_id)?;
+        let p = products::get(tx, it.product_id)?;
         // Same product twice in the cart counts together.
         let wanted: i64 = s
             .items
@@ -295,7 +310,7 @@ pub fn create(conn: &Connection, s: NewSale) -> Result<Sale> {
                 p.title, p.stock_qty
             )));
         }
-        let price = counter_price(&tx, &p, paid.as_deref())?;
+        let price = counter_price(tx, &p, paid.as_deref())?;
         lines.push((p, it.qty, price, it.discount_cents));
     }
     let money: Vec<Line> = lines
@@ -341,8 +356,7 @@ pub fn create(conn: &Connection, s: NewSale) -> Result<Sale> {
             params![p.id, -qty, sale_id],
         )?;
     }
-    tx.commit()?;
-    get(conn, sale_id)
+    Ok(sale_id)
 }
 
 /// One line of a sale made on a PC in online mode, with the title and price the PC had then.
@@ -797,7 +811,8 @@ pub fn get(conn: &Connection, id: i64) -> Result<Sale> {
         .query_row(
             "SELECT id, status, payment_method, subtotal_cents, discount_cents, total_cents, note,
                     coalesce(sold_at, created_at), created_at, second_payment_method, second_payment_cents,
-                    coalesce((SELECT sum(total_cents) FROM sale_returns WHERE sale_id = sales.id), 0)
+                    coalesce((SELECT sum(total_cents) FROM sale_returns WHERE sale_id = sales.id), 0),
+                    (SELECT sale_id FROM sale_returns WHERE id = sales.exchange_return_id)
                FROM sales WHERE id = ?1",
             [id],
             |r| {
@@ -811,6 +826,7 @@ pub fn get(conn: &Connection, id: i64) -> Result<Sale> {
                     discount_cents: r.get(4)?,
                     total_cents: r.get(5)?,
                     returned_cents: r.get(11)?,
+                    exchange_of: r.get(12)?,
                     note: r.get(6)?,
                     sold_at: r.get(7)?,
                     created_at: r.get(8)?,

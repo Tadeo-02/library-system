@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use crate as db;
 use crate::error::{Error, Result};
-use crate::{prices, products, returns, sales, stock, tags};
+use crate::{exchanges, prices, products, returns, sales, stock, tags};
 
 /// Rows a list shows at most. More would be slow to draw on low-end PCs.
 const LIST_LIMIT: u32 = 200;
@@ -167,6 +167,10 @@ pub fn handle(conn: &Connection, name: &str, args: Value) -> Result<Value> {
             let a: Return = parse(name, args)?;
             to_json(returns::create(conn, &a.new_return)?)
         }
+        "create_exchange" => {
+            let a: Exchange = parse(name, args)?;
+            to_json(exchanges::create(conn, &a.exchange)?)
+        }
         "returns_for_day" => {
             let a: Day = parse(name, args)?;
             to_json(returns::list_for_day(conn, &a.day)?)
@@ -314,6 +318,11 @@ struct CreateLateSale {
 #[derive(Deserialize)]
 struct Return {
     new_return: returns::NewReturn,
+}
+
+#[derive(Deserialize)]
+struct Exchange {
+    exchange: exchanges::NewExchange,
 }
 
 #[derive(Deserialize)]

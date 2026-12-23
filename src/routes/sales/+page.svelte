@@ -3,12 +3,15 @@
 	import { paymentLabels, paymentText } from '#lib/labels.ts';
 	import { formatCents } from '#lib/money.ts';
 	import ReturnForm from '#lib/ReturnForm.svelte';
-	import { dayTotals, fullyReturned, itemsText } from '#lib/returns.ts';
+	import { dayTotals, exchangeMethods, fullyReturned, itemsText } from '#lib/returns.ts';
 
 	let day = $state(today());
 	let sales = $state<Sale[]>([]);
 	let returns = $state<SaleReturn[]>([]);
 	let returning = $state<number | null>(null);
+	/** The open form is an exchange, not a return (rule 31). */
+	let exchanging = $state(false);
+	let notice = $state('');
 	let confirming = $state<number | null>(null);
 	let error = $state('');
 
@@ -27,10 +30,18 @@
 	$effect(() => {
 		void day;
 		returning = null;
+		notice = '';
 		load();
 	});
 
+	function openForm(id: number, exchange: boolean) {
+		returning = id;
+		exchanging = exchange;
+		notice = '';
+	}
+
 	async function voidSale(id: number) {
+		notice = '';
 		try {
 			await api.voidSale(id);
 			confirming = null;
@@ -44,6 +55,7 @@
 <div class="page">
 	<h1>Ventas</h1>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
+	{#if notice}<p class="ok" role="status">{notice}</p>{/if}
 	<div class="summary">
 		<label class="day">
 			<span class="label">Día</span>
@@ -91,7 +103,12 @@
 							{localTime(s.sold_at)}
 						{/if}
 					</td>
-					<td>{itemsText(s)}</td>
+					<td>
+						{itemsText(s)}
+						{#if s.exchange_of}
+							<span class="muted">· Cambio de la venta #{s.exchange_of}</span>
+						{/if}
+					</td>
 					<td>{paymentText(s)}</td>
 					<td class="num">{formatCents(s.total_cents)}</td>
 					<td class="num actions">
@@ -105,7 +122,14 @@
 							<button class="danger small" onclick={() => voidSale(s.id)}>Sí, anular</button>
 							<button class="secondary small" onclick={() => (confirming = null)}>No</button>
 						{:else}
-							<button class="secondary small" onclick={() => (returning = s.id)}>Devolver</button>
+							<button class="secondary small" onclick={() => openForm(s.id, false)}>
+								Devolver
+							</button>
+							{#if exchangeMethods(s).length}
+								<button class="secondary small" onclick={() => openForm(s.id, true)}>
+									Cambiar
+								</button>
+							{/if}
 							<button class="secondary small" onclick={() => (confirming = s.id)}>Anular</button>
 						{/if}
 					</td>
@@ -113,14 +137,18 @@
 				{#if returning === s.id}
 					<tr>
 						<td colspan="6">
-							<ReturnForm
-								sale={s}
-								ondone={() => {
-									returning = null;
-									load();
-								}}
-								oncancel={() => (returning = null)}
-							/>
+							{#key exchanging}
+								<ReturnForm
+									sale={s}
+									exchange={exchanging}
+									ondone={(made) => {
+										returning = null;
+										if (made) notice = `Cambio guardado como venta #${made.id}.`;
+										load();
+									}}
+									oncancel={() => (returning = null)}
+								/>
+							{/key}
 						</td>
 					</tr>
 				{/if}
