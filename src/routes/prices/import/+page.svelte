@@ -51,6 +51,7 @@
 			...reason(preview.missing, 'No está en el catálogo'),
 			...reason(preview.rounded, 'Código redondeado por la planilla'),
 			...reason(preview.repeated, 'Dos precios distintos para el mismo producto'),
+			...reason(preview.zero, 'La lista trae precio $ 0'),
 			...unreadable.map((r) => ({ ...r, reason: 'No se puede leer el precio' }))
 		].sort((a, b) => a.row - b.row);
 	});
