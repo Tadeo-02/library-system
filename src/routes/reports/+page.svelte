@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { api, today, type MonthSales } from '#lib/api.ts';
+	import BestSellers from '#lib/BestSellers.svelte';
 	import { formatCents } from '#lib/money.ts';
 	import { session } from '#lib/session.svelte.ts';
 	import { monthKey, monthName, monthsToShow, yearTotals } from '#lib/reports.ts';
@@ -9,6 +10,8 @@
 	let year = $state(Number(today().slice(0, 4)));
 	/** The months on screen, and the year they are from. */
 	let report = $state<{ year: number; months: MonthSales[] } | null>(null);
+	/** The period of the best sellers: a month, or the whole year. */
+	let picked = $state<{ month: number | null } | null>(null);
 	let error = $state('');
 
 	const months = $derived(report ? monthsToShow(report.months, report.year, day) : []);
@@ -35,6 +38,11 @@
 		load(year);
 	});
 
+	function go(by: number) {
+		year += by;
+		picked = null;
+	}
+
 	const minus = (cents: number) => (cents ? `−${formatCents(cents)}` : formatCents(0));
 </script>
 
@@ -43,13 +51,13 @@
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	<div class="row year">
 		<span class="label">Ventas por mes</span>
-		<button class="secondary" aria-label="Año anterior" onclick={() => (year -= 1)}>‹</button>
+		<button class="secondary" aria-label="Año anterior" onclick={() => go(-1)}>‹</button>
 		<strong aria-live="polite">{year}</strong>
 		<button
 			class="secondary"
 			aria-label="Año siguiente"
 			disabled={year >= thisYear}
-			onclick={() => (year += 1)}
+			onclick={() => go(1)}
 		>
 			›
 		</button>
@@ -65,9 +73,15 @@
 			</thead>
 			<tbody>
 				{#each months as m (m.month)}
-					<tr>
+					<tr
+						class="clickable"
+						class:selected={picked?.month === m.month}
+						onclick={() => (picked = { month: m.month })}
+					>
 						<td>
-							{monthName(m.month)}
+							<button class="pick" aria-pressed={picked?.month === m.month}>
+								{monthName(m.month)}
+							</button>
 							{#if monthKey(report.year, m.month) === day.slice(0, 7)}
 								<span class="muted">· en curso</span>
 							{/if}
@@ -80,8 +94,10 @@
 				{/each}
 			</tbody>
 			<tfoot>
-				<tr>
-					<td>Total {report.year}</td>
+				<tr class:selected={picked?.month === null} onclick={() => (picked = { month: null })}>
+					<td>
+						<button class="pick" aria-pressed={picked?.month === null}>Total {report.year}</button>
+					</td>
 					<td class="num">{totals.sales.toLocaleString('es-AR')}</td>
 					<td class="num">{minus(totals.returned_cents)}</td>
 					<td class="num">{formatCents(totals.web_cents)}</td>
@@ -93,6 +109,11 @@
 			El total ya tiene restadas las devoluciones e incluye lo pagado en la web. Un mes pasado puede
 			cambiar si se anula una venta o se carga una feria de ese mes.
 		</p>
+		{#if picked}
+			<BestSellers year={report.year} {picked} />
+		{:else}
+			<p>Tocar un mes, o el total del año, para ver los más vendidos.</p>
+		{/if}
 	{/if}
 </div>
 
@@ -111,6 +132,27 @@
 		font-size: 22px;
 		min-width: 3em;
 		text-align: center;
+	}
+	/* The row is the control; the button is for the keyboard. */
+	.pick,
+	.pick:hover {
+		min-height: 0;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: inherit;
+		font: inherit;
+		text-transform: none;
+		letter-spacing: 0;
+	}
+	tfoot tr {
+		cursor: pointer;
+	}
+	tfoot tr:hover td {
+		background: var(--hover);
+	}
+	tfoot tr.selected td {
+		background: var(--yellow-tint);
 	}
 	tfoot td {
 		border-top: 2px solid var(--ink);

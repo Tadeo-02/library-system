@@ -28,11 +28,11 @@ Built first for one known client shop, not as a general product. It may be gener
 - The barcode scanner works as keyboard input. On the Sale screen, scanning adds the item to the cart.
 - Keyboard-first navigation: `F1` Vender, `F2` Catálogo, `F3` Precios, `F4` Ventas, `F5` Copias, `F6` Historial, `F7` Conexión, `F8` Reportes, `F12` Completar venta.
 - Payment methods are recorded per sale, two at most. A discount can be applied per product and per sale; books and comics get 10 % off at most.
-- Planned (the "Grow" list in Trailhead): more reports (best sellers, free date range), suppliers and purchase orders, receipts.
+- Planned (the "Grow" list in Trailhead): more reports (free date range), suppliers and purchase orders, receipts.
 
 ## Capabilities and Constraints
 
-- Built today: the Sale screen (scan or search, cart, discount, payment method, complete), the catalog with stock, bulk price changes (set / amount / percent, kept as batches), daily sales, sales by month, an undo history (sales, bulk price changes, manual stock changes), and database backups (automatic, on demand, restore, spreadsheet export).
+- Built today: the Sale screen (scan or search, cart, discount, payment method, complete), the catalog with stock, bulk price changes (set / amount / percent, kept as batches), daily sales, sales by month, best sellers, an undo history (sales, bulk price changes, manual stock changes), and database backups (automatic, on demand, restore, spreadsheet export).
 - **Language and currency: Spanish (Argentina), pesos (ARS).** Cents show only when a price has them. Code, comments and database codes stay in English.
 - Must stay fast on low-end PCs: no heavy UI libraries, no animations, no big fonts or images.
 - The UI is flat: no rounded corners, no shadows.

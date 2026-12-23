@@ -18,6 +18,14 @@ export interface MonthSales {
 	total_cents: number;
 }
 
+/** What a product sold in a period, less returns and discounts (docs/negocio/reports.md, rules 7 to 15). */
+export interface BestSeller {
+	/** As it is now, with its stock. */
+	product: Product;
+	qty: number;
+	total_cents: number;
+}
+
 export type Role = 'author' | 'writer' | 'artist' | 'colorist' | 'cover' | 'translator' | 'other';
 
 export interface Contributor {
@@ -497,6 +505,9 @@ export const api = {
 	returnsForDay: (day: string) => call<SaleReturn[]>('returns_for_day', { day }),
 	/** The 12 months of a year (docs/negocio/reports.md). */
 	salesByMonth: (year: number) => call<MonthSales[]>('sales_by_month', { year }),
+	/** The products with the most units sold in a month, or in the year without one. */
+	bestSellers: (year: number, month: number | null, kind: Kind | null) =>
+		call<BestSeller[]>('best_sellers', { year, month, kind }),
 	recentSales: () => call<Sale[]>('recent_sales'),
 	priceHistory: () => call<PriceBatch[]>('price_history'),
 	previewPriceUndo: (id: number) => call<PriceUndoLine[]>('preview_price_undo', { id }),

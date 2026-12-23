@@ -188,20 +188,24 @@ impl Online {
         }
         if handle::is_read(name) {
             let conn = db.conn();
-            let mut value = handle::handle(&conn, name, args.clone())?;
+            let mut value = match name {
+                // Added up with the queue, not after it (reports rules 5 and 15).
+                "sales_by_month" => {
+                    let a: handle::Year = handle::parse(name, args.clone())?;
+                    handle::to_json(reports::sales_by_month_with_queue(&conn, a.year)?)?
+                }
+                "best_sellers" => {
+                    let of = handle::parse(name, args.clone())?;
+                    handle::to_json(reports::best_sellers_with_queue(&conn, of)?)?
+                }
+                _ => handle::handle(&conn, name, args.clone())?,
+            };
             match name {
                 "sales_for_day" => {
                     let day = args.get("day").and_then(Value::as_str);
                     prepend(&mut value, outbox::pending_sales(&conn, day)?)?;
                 }
                 "recent_sales" => prepend(&mut value, outbox::pending_sales(&conn, None)?)?,
-                "sales_by_month" => {
-                    // `handle` already checked the arguments.
-                    let year = args["year"].as_i64().unwrap_or_default() as i32;
-                    let months = reports::sales_by_month_with_queue(&conn, year)?;
-                    value =
-                        serde_json::to_value(months).map_err(|e| Error::Invalid(e.to_string()))?;
-                }
                 _ => outbox::subtract_queued(&conn, &mut value)?,
             }
             return Ok(value);
@@ -868,6 +872,24 @@ mod against_a_server {
             (m["sales"].clone(), m["total_cents"].clone())
         };
         assert_eq!(this_month(), (json!(2), json!(3000)));
+        // So do the best sellers (reports rule 15), with the stock less the queue.
+        let best = || {
+            let list = online
+                .call(
+                    &db,
+                    "best_sellers",
+                    json!({ "year": today[..4].parse::<i32>().unwrap(), "month": null, "kind": null }),
+                )
+                .unwrap();
+            assert_eq!(list.as_array().unwrap().len(), 1);
+            let b = &list[0];
+            (
+                b["qty"].clone(),
+                b["total_cents"].clone(),
+                b["product"]["stock_qty"].clone(),
+            )
+        };
+        assert_eq!(best(), (json!(2), json!(3000), json!(-1)));
 
         // The sync sends both; the server adds the missing copy, and the copy catches up.
         online.sync_now(&db);
@@ -886,6 +908,7 @@ mod against_a_server {
                 .all(|s| s["pending"] == false)
         );
         assert_eq!(this_month(), (json!(2), json!(3000)));
+        assert_eq!(best(), (json!(2), json!(3000), json!(0)));
         let auto: i64 = srv.db(|c| {
             c.query_row(
                 "SELECT count(*) FROM stock_movements WHERE reason = 'auto_adjustment'",

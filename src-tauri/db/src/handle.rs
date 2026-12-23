@@ -36,6 +36,7 @@ pub const READS: &[&str] = &[
     "preview_return",
     "returns_for_day",
     "sales_by_month",
+    "best_sellers",
     "price_history",
     "preview_price_undo",
     "stock_history",
@@ -180,6 +181,7 @@ pub fn handle(conn: &Connection, name: &str, args: Value) -> Result<Value> {
             let a: Year = parse(name, args)?;
             to_json(reports::sales_by_month(conn, a.year)?)
         }
+        "best_sellers" => to_json(reports::best_sellers(conn, parse(name, args)?)?),
         "recent_sales" => to_json(sales::recent(conn, HISTORY_LIMIT)?),
         "price_history" => to_json(prices::history(conn, HISTORY_LIMIT)?),
         "preview_price_undo" => {
@@ -215,12 +217,13 @@ fn app_info(conn: &Connection) -> Result<AppInfo> {
     })
 }
 
-fn parse<T: DeserializeOwned>(name: &str, args: Value) -> Result<T> {
+/// The arguments of the command `name`.
+pub fn parse<T: DeserializeOwned>(name: &str, args: Value) -> Result<T> {
     serde_json::from_value(args)
         .map_err(|e| Error::Invalid(format!("Datos inválidos para {name}: {e}")))
 }
 
-fn to_json<T: serde::Serialize>(value: T) -> Result<Value> {
+pub fn to_json<T: serde::Serialize>(value: T) -> Result<Value> {
     serde_json::to_value(value).map_err(|e| Error::Invalid(e.to_string()))
 }
 
@@ -342,8 +345,8 @@ struct Day {
 }
 
 #[derive(Deserialize)]
-struct Year {
-    year: i32,
+pub struct Year {
+    pub year: i32,
 }
 
 #[derive(Deserialize)]
@@ -432,7 +435,7 @@ mod tests {
         };
         let before = version();
         let args = json!({
-            "query": "saga", "code": "1", "id": id, "product_id": id, "day": "2026-12-16", "year": 2026,
+            "query": "saga", "code": "1", "id": id, "product_id": id, "day": "2026-12-16", "year": 2026, "month": 12, "kind": null,
             "change": { "mode": "percent", "value": 1000, "product_ids": [id], "note": null },
             "new_return": {
                 "sale_id": sale["id"], "payment_method": "cash",

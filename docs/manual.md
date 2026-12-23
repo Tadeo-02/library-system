@@ -46,11 +46,14 @@ Cómo se usa la app en el día a día. Para instalarla: [instalar-windows.md](in
   producto vuelve al stock y la plata devuelta no cambia.
 - Si de varias unidades iguales solo alguna está dañada, hacer dos devoluciones.
 
-## Ver las ventas por mes
+## Ver las ventas por mes y los más vendidos
 
 - En **Reportes** (`F8`) está lo vendido cada mes del año. Con las flechas se cambia de año.
 - El total ya tiene restadas las devoluciones: cada una resta en el mes en que se hizo.
 - Un mes pasado puede cambiar si se anula una venta de ese mes o se carga una feria vieja.
+- Para ver **los más vendidos**, tocar un mes o el total del año. Salen los 50 productos con más unidades vendidas, con
+  la plata que dejaron y el stock que queda. Se puede ver solo libros, cómics o merch.
+- Cada talle y cada tapa variante va por separado.
 
 ## Desactivar un producto
 
